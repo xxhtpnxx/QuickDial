@@ -108,7 +108,7 @@ static NSString *foldVN(NSString *s) {
         _sub.font = [UIFont systemFontOfSize:13];
         _sub.textColor = UIColor.secondaryLabelColor;
         _time = [UILabel new];
-        _time.font = [UIFont systemFontOfSize:15];
+        _time.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightRegular];
         _time.textColor = UIColor.secondaryLabelColor;
         _time.textAlignment = NSTextAlignmentRight;
         _detail = [UILabel new];
@@ -405,10 +405,16 @@ static NSString *foldVN(NSString *s) {
     }
     cell.sub.attributedText = sub;
 
-    static NSDateFormatter *tf;
+    // Ngày + giờ: 07/12 18:34 (khác năm thì thêm năm: 28/12/25 09:03)
+    static NSDateFormatter *tfYear, *tfOld;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ tf = [NSDateFormatter new]; tf.dateFormat = @"HH:mm"; });
-    cell.time.text = [tf stringFromDate:c.date];
+    dispatch_once(&once, ^{
+        tfYear = [NSDateFormatter new]; tfYear.dateFormat = @"dd/MM HH:mm";
+        tfOld = [NSDateFormatter new];  tfOld.dateFormat = @"dd/MM/yy HH:mm";
+    });
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    BOOL sameYear = [cal component:NSCalendarUnitYear fromDate:c.date] == [cal component:NSCalendarUnitYear fromDate:NSDate.date];
+    cell.time.text = [(sameYear ? tfYear : tfOld) stringFromDate:c.date];
 
     NSString *detail;
     switch (c.kind) {
