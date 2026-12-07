@@ -19,6 +19,7 @@ static const CGFloat kKey = 78;
 @property (nonatomic, strong) CAGradientLayer *inner;    // lòng phím xanh ngọc
 @property (nonatomic, strong) CALayer *innerEdge;        // viền xanh đậm bên trong
 @property (nonatomic, strong) CALayer *shade;            // tối đi khi bấm
+@property (nonatomic, strong) UIImageView *keyImageView;  // phím dạng ảnh
 @end
 
 static UIColor *rgb(CGFloat r, CGFloat g, CGFloat b) { return [UIColor colorWithRed:r green:g blue:b alpha:1]; }
@@ -68,6 +69,28 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     b.layer.shadowOpacity = 0.35;
     b.layer.shadowRadius = 3;
     b.layer.shadowOffset = CGSizeMake(0, 2);
+
+    // Nếu có ảnh phím trong Keys/ thì dùng ảnh (giống hệt bộ phím mẫu)
+    NSString *imgName = [digit isEqualToString:@"*"] ? @"star" : [digit isEqualToString:@"#"] ? @"hash" : digit;
+    NSString *imgPath = [NSBundle.mainBundle pathForResource:[@"key-" stringByAppendingString:imgName] ofType:@"png" inDirectory:@"Keys"];
+    UIImage *img = imgPath ? [UIImage imageWithContentsOfFile:imgPath] : nil;
+    if (img) {
+        for (CALayer *x in @[b.ring, b.inner, b.innerEdge, b.shade]) x.hidden = YES;
+        b.layer.shadowOpacity = 0;
+        UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.userInteractionEnabled = NO;
+        iv.translatesAutoresizingMaskIntoConstraints = NO;
+        [b addSubview:iv];
+        [NSLayoutConstraint activateConstraints:@[
+            [iv.leadingAnchor constraintEqualToAnchor:b.leadingAnchor],
+            [iv.trailingAnchor constraintEqualToAnchor:b.trailingAnchor],
+            [iv.topAnchor constraintEqualToAnchor:b.topAnchor],
+            [iv.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
+        ]];
+        b.keyImageView = iv;
+        return b;
+    }
 
     UIColor *red = rgb(0.86, 0.07, 0.12);
 
@@ -124,6 +147,13 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
+    if (self.keyImageView) {
+        [UIView animateWithDuration:highlighted ? 0.05 : 0.2 animations:^{
+            self.keyImageView.transform = highlighted ? CGAffineTransformMakeScale(0.92, 0.92) : CGAffineTransformIdentity;
+            self.keyImageView.alpha = highlighted ? 0.75 : 1;
+        }];
+        return;
+    }
     [CATransaction begin];
     [CATransaction setAnimationDuration:highlighted ? 0 : 0.25];
     self.shade.opacity = highlighted ? 0.28 : 0;
