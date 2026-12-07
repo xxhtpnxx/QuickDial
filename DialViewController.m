@@ -13,68 +13,121 @@ static const CGFloat kKey = 78;
 
 #pragma mark - Nút phím
 
-static UIColor *keyColor(void) {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
-        return t.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:0.20 alpha:1] : [UIColor colorWithWhite:0.90 alpha:1];
-    }];
-}
-
-static UIColor *keyHighlightColor(void) {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
-        return t.userInterfaceStyle == UIUserInterfaceStyleDark
-            ? [UIColor colorWithWhite:0.45 alpha:1] : [UIColor colorWithWhite:0.72 alpha:1];
-    }];
-}
-
 @interface QDKeyButton : UIButton
 @property (nonatomic, copy) NSString *key;
+@property (nonatomic, strong) CAGradientLayer *ring;     // viền bạc ánh kim
+@property (nonatomic, strong) CAGradientLayer *inner;    // lòng phím xanh ngọc
+@property (nonatomic, strong) CALayer *innerEdge;        // viền xanh đậm bên trong
+@property (nonatomic, strong) CALayer *shade;            // tối đi khi bấm
 @end
+
+static UIColor *rgb(CGFloat r, CGFloat g, CGFloat b) { return [UIColor colorWithRed:r green:g blue:b alpha:1]; }
+
+static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
+    UIFont *base = [UIFont systemFontOfSize:size weight:weight];
+    UIFontDescriptor *fd = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+    return fd ? [UIFont fontWithDescriptor:fd size:size] : base;
+}
 
 @implementation QDKeyButton
 
 + (instancetype)keyWithDigit:(NSString *)digit letters:(NSString *)letters {
     QDKeyButton *b = [self buttonWithType:UIButtonTypeCustom];
     b.key = digit;
-    b.backgroundColor = keyColor();
-    b.layer.cornerRadius = kKey / 2;
+    b.backgroundColor = UIColor.clearColor;
     b.translatesAutoresizingMaskIntoConstraints = NO;
     [b.widthAnchor constraintEqualToConstant:kKey].active = YES;
     [b.heightAnchor constraintEqualToConstant:kKey].active = YES;
 
+    b.ring = [CAGradientLayer layer];
+    b.ring.colors = @[(id)rgb(0.98, 0.98, 0.99).CGColor, (id)rgb(0.62, 0.63, 0.66).CGColor,
+                      (id)rgb(0.95, 0.95, 0.96).CGColor, (id)rgb(0.55, 0.56, 0.6).CGColor];
+    b.ring.locations = @[@0, @0.45, @0.72, @1];
+    b.ring.startPoint = CGPointMake(0.1, 0);
+    b.ring.endPoint = CGPointMake(0.9, 1);
+
+    b.inner = [CAGradientLayer layer];
+    b.inner.colors = @[(id)rgb(0.66, 0.9, 0.96).CGColor, (id)rgb(0.42, 0.78, 0.88).CGColor, (id)rgb(0.3, 0.68, 0.8).CGColor];
+    b.inner.locations = @[@0, @0.55, @1];
+    b.inner.startPoint = CGPointMake(0.25, 0);
+    b.inner.endPoint = CGPointMake(0.75, 1);
+
+    b.innerEdge = [CALayer layer];
+    b.innerEdge.borderWidth = 2;
+    b.innerEdge.borderColor = [rgb(0.2, 0.55, 0.68) colorWithAlphaComponent:0.6].CGColor;
+
+    b.shade = [CALayer layer];
+    b.shade.backgroundColor = UIColor.blackColor.CGColor;
+    b.shade.opacity = 0;
+
+    [b.layer insertSublayer:b.ring atIndex:0];
+    [b.layer insertSublayer:b.inner atIndex:1];
+    [b.layer insertSublayer:b.innerEdge atIndex:2];
+    [b.layer insertSublayer:b.shade atIndex:3];
+    b.layer.shadowColor = UIColor.blackColor.CGColor;
+    b.layer.shadowOpacity = 0.35;
+    b.layer.shadowRadius = 3;
+    b.layer.shadowOffset = CGSizeMake(0, 2);
+
+    UIColor *red = rgb(0.86, 0.07, 0.12);
+
+    // Số đỏ đậm, viền trắng, có bóng
     UILabel *d = [UILabel new];
-    d.text = digit;
-    d.font = [UIFont systemFontOfSize:([digit isEqualToString:@"*"] ? 44 : 36) weight:UIFontWeightRegular];
-    d.textColor = UIColor.labelColor;
+    CGFloat size = [digit isEqualToString:@"*"] ? 46 : 40;
+    d.attributedText = [[NSAttributedString alloc] initWithString:digit attributes:@{
+        NSFontAttributeName: roundedFont(size, UIFontWeightHeavy),
+        NSForegroundColorAttributeName: red,
+        NSStrokeColorAttributeName: UIColor.whiteColor,
+        NSStrokeWidthAttributeName: @(-4),
+    }];
     d.textAlignment = NSTextAlignmentCenter;
+    d.layer.shadowColor = UIColor.blackColor.CGColor;
+    d.layer.shadowOpacity = 0.4;
+    d.layer.shadowRadius = 1.5;
+    d.layer.shadowOffset = CGSizeMake(0, 1.5);
 
     UILabel *l = [UILabel new];
     l.attributedText = [[NSAttributedString alloc] initWithString:letters ?: @" " attributes:@{
-        NSFontAttributeName: [UIFont systemFontOfSize:10 weight:UIFontWeightBold],
+        NSFontAttributeName: roundedFont(11, UIFontWeightHeavy),
         NSKernAttributeName: @2,
-        NSForegroundColorAttributeName: UIColor.labelColor,
+        NSForegroundColorAttributeName: red,
     }];
     l.textAlignment = NSTextAlignmentCenter;
 
     UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:letters.length ? @[d, l] : @[d]];
     st.axis = UILayoutConstraintAxisVertical;
     st.alignment = UIStackViewAlignmentCenter;
-    st.spacing = -4;
+    st.spacing = -7;
     st.userInteractionEnabled = NO;
     st.translatesAutoresizingMaskIntoConstraints = NO;
     [b addSubview:st];
     [st.centerXAnchor constraintEqualToAnchor:b.centerXAnchor].active = YES;
-    [st.centerYAnchor constraintEqualToAnchor:b.centerYAnchor constant:letters.length ? 0 : -2].active = YES;
+    [st.centerYAnchor constraintEqualToAnchor:b.centerYAnchor constant:letters.length ? 1 : -1].active = YES;
     return b;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGRect r = self.bounds;
+    CGRect inRect = CGRectInset(r, 5, 5);
+    self.ring.frame = r;
+    self.ring.cornerRadius = r.size.width / 2;
+    for (CALayer *x in @[self.inner, self.innerEdge, self.shade]) {
+        x.frame = inRect;
+        x.cornerRadius = inRect.size.width / 2;
+    }
+    self.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:r].CGPath;
+    [CATransaction commit];
 }
 
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    if (highlighted) {
-        self.backgroundColor = keyHighlightColor();
-    } else {
-        [UIView animateWithDuration:0.3 animations:^{ self.backgroundColor = keyColor(); }];
-    }
+    [CATransaction begin];
+    [CATransaction setAnimationDuration:highlighted ? 0 : 0.25];
+    self.shade.opacity = highlighted ? 0.28 : 0;
+    [CATransaction commit];
 }
 
 @end
@@ -183,6 +236,8 @@ static UIColor *keyHighlightColor(void) {
     UIButton *call = [UIButton buttonWithType:UIButtonTypeCustom];
     call.backgroundColor = UIColor.systemGreenColor;
     call.layer.cornerRadius = kKey / 2;
+    call.layer.borderWidth = 4;
+    call.layer.borderColor = [UIColor colorWithWhite:0.85 alpha:1].CGColor;
     call.tintColor = UIColor.whiteColor;
     [call setImage:[UIImage systemImageNamed:@"phone.fill"
                            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightMedium]]
