@@ -300,6 +300,15 @@ static const NSInteger kSecInfo = 1;
     return [NSString stringWithFormat:@"Lịch sử · %lu cuộc · %@", (unsigned long)self.history.count, QDDurationText(total)];
 }
 
+// Dòng kỹ thuật nhỏ cho cuộc gọi qua app: giúp tìm lỗi khi chưa gọi được
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    if (s != kSecInfo || !self.app.length) return nil;
+    NSString *dh = self.dialHandle.length ? self.dialHandle : @"(chưa có, dùng ID ngắn)";
+    if (dh.length > 40) dh = [[dh substringToIndex:40] stringByAppendingString:@"…"];
+    return [NSString stringWithFormat:@"Kỹ thuật · app: %@ · kiểu mã: %ld · mã gọi: %@ · nguồn: %@",
+            self.providerId ?: @"?", (long)self.handleType, dh, QDHandleSource()];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     if (ip.section == kSecHistory) {
         UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"h"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"h"];

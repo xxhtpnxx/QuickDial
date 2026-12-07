@@ -34,3 +34,5 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 - (void)loadDay:(NSDate *)day completion:(void (^)(NSArray<QDCall *> *raw, NSArray<QDCall *> *grouped, NSArray<QDCall *> *merged))done;
 - (NSArray<NSString *> *)bestSuggestionForDigits:(NSString *)digits;   // @[tên, số] hoặc nil
 @end
+
+NSString *QDHandleSource(void);   // thông tin chẩn đoán: mã gọi qua app lấy từ đâu

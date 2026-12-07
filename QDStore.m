@@ -62,6 +62,69 @@ static void decodeParticipant(NSData *data, NSString **value, NSInteger *type) {
     } @catch (NSException *ex) {}
 }
 
+static NSString *gHandleSource = @"chưa đọc";
+
+static NSArray<NSString *> *tableColumns(sqlite3 *db, NSString *table) {
+    NSMutableArray *out = [NSMutableArray array];
+    sqlite3_stmt *st = NULL;
+    NSString *q = [NSString stringWithFormat:@"PRAGMA table_info(%@)", table];
+    if (sqlite3_prepare_v2(db, q.UTF8String, -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *n = sqlite3_column_text(st, 1);
+            if (n) [out addObject:[NSString stringWithUTF8String:(const char *)n]];
+        }
+    }
+    sqlite3_finalize(st);
+    return out;
+}
+
+// Bảng ZHANDLE + bảng nối người tham gia: Z_PK cuộc gọi → @[giá trị, kiểu]
+static NSDictionary<NSNumber *, NSArray *> *participantHandles(sqlite3 *db) {
+    NSMutableArray *tables = [NSMutableArray array];
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table'", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *n = sqlite3_column_text(st, 0);
+            if (n) [tables addObject:[NSString stringWithUTF8String:(const char *)n]];
+        }
+    }
+    sqlite3_finalize(st);
+    if (![tables containsObject:@"ZHANDLE"]) { gHandleSource = @"không có bảng ZHANDLE"; return @{}; }
+    NSString *join = nil;
+    for (NSString *t in tables) {
+        NSString *u = t.uppercaseString;
+        if ([u hasPrefix:@"Z_"] && [u containsString:@"PARTICIPANT"] && [u containsString:@"HANDLE"]) { join = t; break; }
+    }
+    if (!join) { gHandleSource = @"không có bảng nối"; return @{}; }
+    NSString *callCol = nil, *handleCol = nil;
+    for (NSString *c in tableColumns(db, join)) {
+        NSString *u = c.uppercaseString;
+        if ([u containsString:@"CALL"]) callCol = c;
+        else if ([u containsString:@"HANDLE"]) handleCol = c;
+    }
+    NSArray *hcols = tableColumns(db, @"ZHANDLE");
+    if (!callCol || !handleCol || ![hcols containsObject:@"ZVALUE"]) {
+        gHandleSource = [NSString stringWithFormat:@"%@: thiếu cột (%@)", join, [tableColumns(db, join) componentsJoinedByString:@","]];
+        return @{};
+    }
+    NSString *typeCol = [hcols containsObject:@"ZTYPE"] ? @"h.ZTYPE" : @"0";
+    NSString *q = [NSString stringWithFormat:@"SELECT j.%@, h.ZVALUE, %@ FROM %@ j JOIN ZHANDLE h ON h.Z_PK = j.%@", callCol, typeCol, join, handleCol];
+    NSMutableDictionary *map = [NSMutableDictionary dictionary];
+    if (sqlite3_prepare_v2(db, q.UTF8String, -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            NSString *v = columnString(st, 1);
+            if (v.length) map[@(sqlite3_column_int64(st, 0))] = @[v, @(sqlite3_column_int(st, 2))];
+        }
+        gHandleSource = [NSString stringWithFormat:@"bảng %@ (%lu mã)", join, (unsigned long)map.count];
+    } else {
+        gHandleSource = [NSString stringWithFormat:@"lỗi đọc %@: %s", join, sqlite3_errmsg(db)];
+    }
+    sqlite3_finalize(st);
+    return map;
+}
+
+NSString *QDHandleSource(void) { return gHandleSource; }
+
 static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDate *to) {
     sqlite3 *db = NULL;
     if (sqlite3_open_v2(kDBPath.UTF8String, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
@@ -95,6 +158,8 @@ static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDa
         if ([u containsString:@"PARTICIPANT"] && [u containsString:@"HANDLE"] && [u containsString:@"REMOTE"]) { partCol = c; break; }
     }
     [sel addObject:partCol ?: @"NULL"];
+    [sel addObject:@"Z_PK"];
+    NSDictionary<NSNumber *, NSArray *> *handles = participantHandles(db);
     NSString *where = (from && to) ? [NSString stringWithFormat:@" WHERE ZDATE >= %f AND ZDATE < %f",
                                       from.timeIntervalSinceReferenceDate, to.timeIntervalSinceReferenceDate] : @"";
     long limit = (from && to) ? 5000 : (long)QDSettingHistoryLimit();
@@ -121,6 +186,14 @@ static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDa
                 NSString *hv = nil; NSInteger ht = 0;
                 decodeParticipant(blob, &hv, &ht);
                 if (hv.length) { c.dialHandle = hv; if (ht > 0) c.handleType = ht; }
+            }
+            if (c.app) {
+                NSArray *jh = handles[@(sqlite3_column_int64(st, 9))];
+                if (jh) {
+                    c.dialHandle = jh[0];
+                    NSInteger t = [jh[1] integerValue];
+                    if (t > 0) c.handleType = t;
+                }
             }
             c.kind = originated ? (answered ? QDCallOut : QDCallCancelled) : (answered ? QDCallIn : QDCallMissed);
             c.count = 1;
