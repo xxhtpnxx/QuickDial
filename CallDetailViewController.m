@@ -3,6 +3,7 @@
 #import "CallDetailViewController.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
+#import <ContactsUI/ContactsUI.h>
 
 static UIImage *dotImage(UIColor *c) {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(10, 10)];
@@ -33,9 +34,9 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowFavorite };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowFavorite };
 
-@interface CallDetailViewController ()
+@interface CallDetailViewController () <CNContactViewControllerDelegate>
 @property (nonatomic, copy) NSString *number;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSArray<QDCall *> *history;
@@ -66,14 +67,20 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
     for (QDCall *c in [QDStore shared].rawCalls) if ([c.number isEqualToString:self.number]) [h addObject:c];
     self.history = h;
 
+    [self buildRows];
+
+    [self buildHeader];
+}
+
+- (void)buildRows {
     NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
     if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
     [rows addObject:@(QDRowCopy)];
+    // Số chưa có trong danh bạ → cho thêm vào danh bạ
+    if (self.number.length && ![[QDStore shared] nameForNumber:self.number]) [rows addObject:@(QDRowAddContact)];
     if (self.onAddFavorite && self.number.length) [rows addObject:@(QDRowFavorite)];
     self.rows = rows;
-
-    [self buildHeader];
 }
 
 - (void)buildHeader {
@@ -169,6 +176,34 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
 
 #pragma mark - Hành động
 
+// Màn hình chuẩn iOS: "Tạo liên hệ mới" / "Thêm vào liên hệ hiện có", số đã điền sẵn
+- (void)addToContacts {
+    NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
+    CNMutableContact *c = [CNMutableContact new];
+    c.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile
+                                                        value:[CNPhoneNumber phoneNumberWithStringValue:n]]];
+    NSString *tag = QDLabelFor(n);
+    if (tag) c.note = tag;
+    CNContactViewController *vc = [CNContactViewController viewControllerForUnknownContact:c];
+    vc.contactStore = [CNContactStore new];
+    vc.allowsActions = NO;
+    vc.delegate = self;
+    vc.title = @"Thêm vào danh bạ";
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)contactViewController:(CNContactViewController *)vc didCompleteWithContact:(CNContact *)contact {
+    if (!contact) return;
+    NSString *name = [CNContactFormatter stringFromContact:contact style:CNContactFormatterStyleFullName];
+    [[QDStore shared] reloadWithCompletion:^{
+        if (name.length) self.name = name;
+        [self buildRows];
+        [self buildHeader];
+        [self.tableView reloadData];
+        QDFlash(self, @"Đã lưu vào danh bạ");
+    }];
+}
+
 - (void)doCall {
     if (!self.number.length) return;
     [NSUserDefaults.standardUserDefaults setObject:self.number forKey:@"lastNumber"];
@@ -217,6 +252,7 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
 
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"i"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"i"];
     cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.imageView.image = nil;
     cell.textLabel.textColor = UIColor.labelColor;
     cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
@@ -249,6 +285,13 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
             cell.textLabel.textColor = UIColor.systemBlueColor;
             cell.detailTextLabel.text = nil;
             break;
+        case QDRowAddContact:
+            cell.textLabel.text = @"Thêm vào danh bạ";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"person.crop.circle.badge.plus"];
+            cell.imageView.tintColor = UIColor.systemBlueColor;
+            break;
         case QDRowFavorite:
             cell.textLabel.text = @"Thêm vào 10 số";
             cell.textLabel.textColor = UIColor.systemBlueColor;
@@ -277,6 +320,7 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
             QDFlash(self, @"Đã sao chép link Zalo");
             break;
         case QDRowCopy:     [self doCopy]; break;
+        case QDRowAddContact: [self addToContacts]; break;
         case QDRowFavorite:
             if (self.onAddFavorite) self.onAddFavorite([self displayName], self.number);
             break;
