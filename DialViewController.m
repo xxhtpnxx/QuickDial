@@ -1,6 +1,7 @@
 // Gọi nhanh — bàn phím số tối giản, mở lên là gọi.
 
 #import "DialViewController.h"
+#import "PhoneUtils.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
 #import <objc/message.h>
@@ -8,79 +9,6 @@
 
 static NSString *const kLastNumberKey = @"lastNumber";
 static const CGFloat kKey = 78;
-
-#pragma mark - Tiện ích số điện thoại
-
-static NSString *digitsOnly(NSString *s) {
-    NSMutableString *d = [NSMutableString string];
-    for (NSUInteger i = 0; i < s.length; i++) {
-        unichar c = [s characterAtIndex:i];
-        if (c >= '0' && c <= '9') [d appendFormat:@"%C", c];
-    }
-    return d;
-}
-
-static NSString *normalizeVN(NSString *raw) {
-    NSString *d = digitsOnly(raw);
-    if ([raw hasPrefix:@"+84"] || ([d hasPrefix:@"84"] && (d.length == 11 || d.length == 12)))
-        return [@"0" stringByAppendingString:[d substringFromIndex:2]];
-    return d;
-}
-
-static NSString *carrierFor(NSString *phone) {
-    NSString *p = normalizeVN(phone);
-    if ([p hasPrefix:@"02"] && p.length == 11) return @"Máy bàn";
-    if (p.length < 3 || ![p hasPrefix:@"0"]) return nil;
-    static NSDictionary<NSString *, NSString *> *map;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSMutableDictionary *m = [NSMutableDictionary dictionary];
-        NSDictionary *groups = @{
-            @"Viettel":      @[@"032", @"033", @"034", @"035", @"036", @"037", @"038", @"039", @"086", @"096", @"097", @"098"],
-            @"Vinaphone":    @[@"081", @"082", @"083", @"084", @"085", @"088", @"091", @"094"],
-            @"MobiFone":     @[@"070", @"076", @"077", @"078", @"079", @"089", @"090", @"093"],
-            @"Vietnamobile": @[@"052", @"056", @"058", @"092"],
-            @"Gmobile":      @[@"059", @"099"],
-            @"iTel":         @[@"087"],
-            @"Wintel":       @[@"055"],
-        };
-        [groups enumerateKeysAndObjectsUsingBlock:^(NSString *name, NSArray *prefixes, BOOL *stop) {
-            for (NSString *pre in prefixes) m[pre] = name;
-        }];
-        map = m;
-    });
-    return map[[p substringToIndex:3]];
-}
-
-// 0912 345 678 / 024 1234 5678
-static NSString *formatForDisplay(NSString *s) {
-    if ([s rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"+*#"]].location != NSNotFound) return s;
-    if (s.length == 10 && [s hasPrefix:@"0"])
-        return [NSString stringWithFormat:@"%@ %@ %@", [s substringToIndex:4], [s substringWithRange:NSMakeRange(4, 3)], [s substringFromIndex:7]];
-    if (s.length == 11 && [s hasPrefix:@"02"])
-        return [NSString stringWithFormat:@"%@ %@ %@", [s substringToIndex:3], [s substringWithRange:NSMakeRange(3, 4)], [s substringFromIndex:7]];
-    return s;
-}
-
-static void dialNumber(NSString *number) {
-    NSString *enc = [[number stringByReplacingOccurrencesOfString:@"#" withString:@"%23"]
-                     stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
-    NSURL *url = [NSURL URLWithString:[@"tel:" stringByAppendingString:enc]];
-    if (!url) return;
-
-    // Máy đã jailbreak: mở thẳng, không hiện hộp hỏi "Gọi ...?" của iOS
-    Class ws = objc_getClass("LSApplicationWorkspace");
-    SEL defSel = NSSelectorFromString(@"defaultWorkspace");
-    SEL openSel = NSSelectorFromString(@"openSensitiveURL:withOptions:");
-    if (ws && [ws respondsToSelector:defSel]) {
-        id w = ((id (*)(id, SEL))objc_msgSend)(ws, defSel);
-        if ([w respondsToSelector:openSel]) {
-            BOOL ok = ((BOOL (*)(id, SEL, id, id))objc_msgSend)(w, openSel, url, nil);
-            if (ok) return;
-        }
-    }
-    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
-}
 
 #pragma mark - Nút phím
 
@@ -162,6 +90,21 @@ static UIColor *keyHighlightColor(void) {
 @end
 
 @implementation DialViewController
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        self.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"Bàn phím"
+                                                        image:[UIImage systemImageNamed:@"circle.grid.3x3"]
+                                                selectedImage:[UIImage systemImageNamed:@"circle.grid.3x3.fill"]];
+    }
+    return self;
+}
+
+- (void)setNumberString:(NSString *)number {
+    if (!self.isViewLoaded) [self loadViewIfNeeded];
+    [self.number setString:number ?: @""];
+    [self refresh];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -343,20 +286,20 @@ static UIColor *keyHighlightColor(void) {
     }
     [NSUserDefaults.standardUserDefaults setObject:[self.number copy] forKey:kLastNumberKey];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-    dialNumber(self.number);
+    QDDial(self.number);
 }
 
 #pragma mark - Hiển thị
 
 - (void)refresh {
-    self.numberLabel.text = self.number.length ? formatForDisplay(self.number) : @" ";
+    self.numberLabel.text = self.number.length ? QDFormatNumber(self.number) : @" ";
     self.deleteButton.hidden = (self.number.length == 0);
 
-    NSString *carrier = carrierFor(self.number);
+    NSString *carrier = QDCarrierFor(self.number);
     self.infoLabel.text = carrier ?: @" ";
 
     NSUInteger token = ++self.lookupToken;
-    NSString *n = normalizeVN(self.number);
+    NSString *n = QDNormalizeVN(self.number);
     if (n.length < 8 || [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] != CNAuthorizationStatusAuthorized) return;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

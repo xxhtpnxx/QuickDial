@@ -8,6 +8,7 @@ App bàn phím số tối giản ngoài màn hình chính.
 - Giữ **0** để nhập **+**; giữ nút xoá để xoá hết
 - Bấm gọi khi trống → điền lại số vừa gọi
 - Giữ vào dòng số → Dán số / Sao chép số
+- Tab **Danh bạ**: tìm theo tên hoặc số (gõ không dấu cũng được), nhóm A–Z, hiện nhà mạng, chạm để gọi hoặc chép vào bàn phím
 
 ## Cài
 Tải file `.deb` ở mục Releases → mở bằng Sileo/Filza → cài. Nếu chưa thấy biểu tượng, respring.

@@ -31,19 +31,19 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>iPhoneOS</string>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Hiện tên người trong danh bạ khi bạn gõ số.</string>
+	<string>Hiện danh bạ để gọi nhanh và hiện tên khi bạn gõ số.</string>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
