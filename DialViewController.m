@@ -85,6 +85,7 @@ static UIColor *keyHighlightColor(void) {
 @property (nonatomic, strong) UILabel *numberLabel;
 @property (nonatomic, strong) UILabel *infoLabel;
 @property (nonatomic, strong) UIButton *deleteButton;
+@property (nonatomic, strong) UIView *pasteView;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -109,6 +110,7 @@ static UIColor *keyHighlightColor(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.number = [NSMutableString string];
     self.store = [CNContactStore new];
 
@@ -210,6 +212,35 @@ static UIColor *keyHighlightColor(void) {
         [display.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-36],
     ]];
 
+    // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì)
+    if (@available(iOS 16.0, *)) {
+        self.pasteConfiguration = [[UIPasteConfiguration alloc] initWithAcceptableTypeIdentifiers:@[@"public.plain-text", @"public.utf8-plain-text", @"public.text"]];
+        UIPasteControlConfiguration *cfg = [UIPasteControlConfiguration new];
+        cfg.displayMode = UIPasteControlDisplayModeIconAndLabel;
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        cfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+        cfg.baseForegroundColor = UIColor.whiteColor;
+        UIPasteControl *pc = [[UIPasteControl alloc] initWithConfiguration:cfg];
+        pc.target = self;
+        self.pasteView = pc;
+    } else {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        [b setTitle:@"  Dán số  " forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+        b.layer.cornerRadius = 18;
+        [b addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
+        self.pasteView = b;
+    }
+    self.pasteView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.pasteView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
+        [self.pasteView.centerYAnchor constraintEqualToAnchor:self.numberLabel.centerYAnchor],
+        [self.pasteView.heightAnchor constraintEqualToConstant:36],
+        [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:96],
+    ]];
+
     [self refresh];
 
     if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
@@ -252,17 +283,39 @@ static UIColor *keyHighlightColor(void) {
     [self refresh];
 }
 
+- (void)applyPasted:(NSString *)s {
+    NSString *clean = QDCleanNumber(s ?: @"");
+    if (clean.length) {
+        [self.number setString:clean];
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+        [self refresh];
+    }
+}
+
+- (void)pasteFromClipboard {
+    [self applyPasted:UIPasteboard.generalPasteboard.string];
+}
+
+- (BOOL)canPasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders {
+    return YES;
+}
+
+- (void)pasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders {
+    for (NSItemProvider *p in itemProviders) {
+        if (![p canLoadObjectOfClass:NSString.class]) continue;
+        [p loadObjectOfClass:NSString.class completionHandler:^(id<NSItemProviderReading> obj, NSError *error) {
+            NSString *str = [(NSObject *)obj isKindOfClass:NSString.class] ? (NSString *)obj : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{ [self applyPasted:str]; });
+        }];
+        return;
+    }
+}
+
 - (void)numberLongPress:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
     UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     [a addAction:[UIAlertAction actionWithTitle:@"Dán số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        NSString *s = UIPasteboard.generalPasteboard.string ?: @"";
-        NSMutableString *clean = [NSMutableString string];
-        for (NSUInteger i = 0; i < s.length; i++) {
-            unichar c = [s characterAtIndex:i];
-            if ((c >= '0' && c <= '9') || c == '*' || c == '#' || (c == '+' && clean.length == 0)) [clean appendFormat:@"%C", c];
-        }
-        if (clean.length) { [self.number setString:clean]; [self refresh]; }
+        [self pasteFromClipboard];
     }]];
     if (self.number.length) {
         [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
@@ -293,7 +346,11 @@ static UIColor *keyHighlightColor(void) {
 
 - (void)refresh {
     self.numberLabel.text = self.number.length ? QDFormatNumber(self.number) : @" ";
-    self.deleteButton.hidden = (self.number.length == 0);
+    // Không dùng hidden: stack view sẽ rút nút ra và làm lệch nút gọi
+    BOOL empty = (self.number.length == 0);
+    self.deleteButton.alpha = empty ? 0 : 1;
+    self.deleteButton.userInteractionEnabled = !empty;
+    self.pasteView.hidden = !empty;
 
     NSString *carrier = QDCarrierFor(self.number);
     self.infoLabel.text = carrier ?: @" ";
