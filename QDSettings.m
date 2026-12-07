@@ -15,13 +15,19 @@ CGFloat QDSettingKeySize(void)     { return round(clampF(get(@"set.keySize"), 78
 CGFloat QDSettingRecentsFont(void) { return round(clampF(get(@"set.recentsFont"), 17, 13, 22)); }
 CGFloat QDSettingChipFont(void)    { return round(clampF(get(@"set.chipFont"), 13, 10, 16)); }
 
+NSInteger QDSettingHistoryLimit(void) {
+    NSInteger v = [get(@"set.historyLimit") integerValue];
+    if (v < 500 || v > 5000) return 1000;
+    return (v / 500) * 500;
+}
+
 void QDSettingSet(NSString *key, id value) {
     [NSUserDefaults.standardUserDefaults setObject:value forKey:key];
     [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:key];
 }
 
 void QDSettingsReset(void) {
-    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont"])
+    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit"])
         [NSUserDefaults.standardUserDefaults removeObjectForKey:k];
     [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
 }

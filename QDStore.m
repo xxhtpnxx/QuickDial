@@ -2,6 +2,7 @@
 
 #import "QDStore.h"
 #import "PhoneUtils.h"
+#import "QDSettings.h"
 #import <Contacts/Contacts.h>
 #import <sqlite3.h>
 #import <dlfcn.h>
@@ -65,8 +66,8 @@ static NSArray<QDCall *> *loadFromSQLite(NSString **err) {
     NSArray *want = @[@"ZADDRESS", @"ZDATE", @"ZDURATION", @"ZORIGINATED", @"ZANSWERED", @"ZSERVICE_PROVIDER", @"ZNAME"];
     NSMutableArray *sel = [NSMutableArray array];
     for (NSString *c in want) [sel addObject:[cols containsObject:c] ? c : @"NULL"];
-    NSString *sql = [NSString stringWithFormat:@"SELECT %@ FROM ZCALLRECORD ORDER BY ZDATE DESC LIMIT 3000",
-                     [sel componentsJoinedByString:@", "]];
+    NSString *sql = [NSString stringWithFormat:@"SELECT %@ FROM ZCALLRECORD ORDER BY ZDATE DESC LIMIT %ld",
+                     [sel componentsJoinedByString:@", "], (long)QDSettingHistoryLimit()];
 
     NSMutableArray *out = [NSMutableArray array];
     if (sqlite3_prepare_v2(db, sql.UTF8String, -1, &st, NULL) == SQLITE_OK) {
@@ -123,6 +124,8 @@ static NSArray<QDCall *> *loadFromFramework(void) {
         } @catch (NSException *e) {}
     }
     [out sortUsingComparator:^NSComparisonResult(QDCall *a, QDCall *b) { return [b.date compare:a.date]; }];
+    NSInteger limit = QDSettingHistoryLimit();
+    if ((NSInteger)out.count > limit) [out removeObjectsInRange:NSMakeRange(limit, out.count - limit)];
     return out;
 }
 

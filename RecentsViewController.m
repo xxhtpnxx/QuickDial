@@ -257,7 +257,7 @@ static NSString *foldVN(NSString *s) {
     [self renderSlots];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadData)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged)
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged:)
                                                name:QDSettingsChangedNotification object:nil];
 }
 
@@ -267,7 +267,8 @@ static NSString *foldVN(NSString *s) {
     [self reloadData];
 }
 
-- (void)fontChanged {
+- (void)fontChanged:(NSNotification *)n {
+    if (!n.object || [n.object isEqual:@"set.historyLimit"]) [self reloadData];
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
     [self.table reloadData];
 }
@@ -368,7 +369,9 @@ static NSString *foldVN(NSString *s) {
     } else {
         self.table.backgroundView = nil;
     }
-    self.statsLabel.text = store.monthStats ?: @" ";
+    NSString *loaded = [NSString stringWithFormat:@"Đang hiển thị %lu cuộc gọi (tối đa %ld)",
+                        (unsigned long)store.rawCalls.count, (long)QDSettingHistoryLimit()];
+    self.statsLabel.text = store.monthStats ? [NSString stringWithFormat:@"%@\n%@", store.monthStats, loaded] : loaded;
 }
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)sc {

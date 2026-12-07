@@ -3,7 +3,7 @@
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecHistory, QDSecReset, QDSecCount };
 
 @interface SettingsViewController ()
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -43,12 +43,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecTheme: return @"Bộ phím";
         case QDSecKeys:  return @"Bàn phím";
         case QDSecFonts: return @"Cỡ chữ";
+        case QDSecHistory: return @"Lịch sử gần đây";
         default:         return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy 8 số gần đây lên sát mép trên.";
+    if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecReset) {
         NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
         return [NSString stringWithFormat:@"Gọi nhanh %@", v ?: @""];
@@ -125,6 +127,29 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecFonts:
             if (ip.row == 0) return [self sliderCell:@"Tab Gần đây" key:@"set.recentsFont" value:QDSettingRecentsFont() min:13 max:22];
             return [self sliderCell:@"8 số gần đây (bàn phím)" key:@"set.chipFont" value:QDSettingChipFont() min:10 max:16];
+        case QDSecHistory: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = @"Số cuộc gọi tải";
+            NSInteger cur = QDSettingHistoryLimit();
+            NSMutableArray *items = [NSMutableArray array];
+            for (NSInteger n = 500; n <= 5000; n += 500) {
+                UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"%ld cuộc", (long)n] image:nil identifier:nil handler:^(UIAction *x) {
+                    QDSettingSet(@"set.historyLimit", @(n));
+                    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecHistory] withRowAnimation:UITableViewRowAnimationNone];
+                }];
+                a.state = (n == cur) ? UIMenuElementStateOn : UIMenuElementStateOff;
+                [items addObject:a];
+            }
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+            [b setTitle:[NSString stringWithFormat:@"%ld cuộc ▾", (long)cur] forState:UIControlStateNormal];
+            b.tintColor = UIColor.systemGreenColor;
+            b.menu = [UIMenu menuWithTitle:@"Số cuộc gọi tải" children:items];
+            b.showsMenuAsPrimaryAction = YES;
+            [b sizeToFit];
+            cell.accessoryView = b;
+            return cell;
+        }
         default: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = @"Đặt lại mặc định";

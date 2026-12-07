@@ -14,5 +14,6 @@ BOOL QDSettingKeyHaptic(void);
 CGFloat QDSettingKeySize(void);          // 60–86, mặc định 78
 CGFloat QDSettingRecentsFont(void);      // 13–22, mặc định 17
 CGFloat QDSettingChipFont(void);         // 10–16, mặc định 13
+NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);
