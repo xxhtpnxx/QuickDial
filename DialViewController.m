@@ -406,7 +406,9 @@ static UIColor *QDKindColor(QDCall *c) {
     self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
-        [self.recentGrid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-10],
+        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:4],
         [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
     ]];
