@@ -9,6 +9,8 @@ App bàn phím số tối giản ngoài màn hình chính.
 - Bấm gọi khi trống → điền lại số vừa gọi
 - Giữ vào dòng số → Dán số / Sao chép số
 - Tab **Gần đây**: 10 số tự chọn (2 hàng × 5, chạm là gọi, giữ để sửa), lọc Tất cả/Gọi đi/Gọi đến/Nhỡ/Qua app, chấm màu, nhà mạng, nhãn từ PhoneTurbo, vuốt trái: Zalo/Nhắc/Chép, thống kê phút gọi đi trong tháng theo nhà mạng
+- Nút ⓘ mỗi dòng: thông tin số, nhà mạng, nhãn (sửa được), link Zalo (mở/sao chép), sao chép số, nhắc gọi lại, lịch sử gọi với số đó
+- Nút gộp lịch sử: mỗi số một dòng, kèm tổng số cuộc và tổng thời lượng
 - Gợi ý số khớp ngay dưới bàn phím khi gõ
 - Tìm trên Zalo ở Gần đây, Danh bạ, 10 số và menu giữ dòng số
 - Tab **Danh bạ**: tìm theo tên hoặc số (gõ không dấu cũng được), nhóm A–Z, hiện nhà mạng, chạm để gọi hoặc chép vào bàn phím

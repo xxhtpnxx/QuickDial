@@ -10,3 +10,7 @@ void QDReloadLabels(void);
 NSString *QDLabelFor(NSString *number);    // nhãn gắn bên PhoneTurbo
 NSString *QDDurationText(NSTimeInterval secs);
 void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *number, UIView *source);
+void QDSetLabel(NSString *number, NSString *label);   // ghi nhãn dùng chung với PhoneTurbo
+void QDFlash(UIViewController *from, NSString *msg);
+void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIView *source);
+void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void));

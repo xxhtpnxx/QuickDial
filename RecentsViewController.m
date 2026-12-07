@@ -3,10 +3,11 @@
 #import "RecentsViewController.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
+#import "CallDetailViewController.h"
 #import <ContactsUI/ContactsUI.h>
-#import <UserNotifications/UserNotifications.h>
 
 static NSString *const kFavKey = @"favorites";
+static NSString *const kMergeKey = @"mergeByNumber";
 static const NSInteger kFavCount = 10;
 
 static UIColor *hexColor(uint32_t v) {
@@ -180,6 +181,7 @@ static NSString *foldVN(NSString *s) {
     self.navigationItem.searchController = self.search;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.definesPresentationContext = YES;
+    [self updateMergeButton];
 
     // 10 ô tự chọn: 2 hàng × 5
     NSMutableArray *slots = [NSMutableArray array];
@@ -262,6 +264,27 @@ static NSString *foldVN(NSString *s) {
     [self reloadData];
 }
 
+- (BOOL)merged { return [NSUserDefaults.standardUserDefaults boolForKey:kMergeKey]; }
+
+- (void)updateMergeButton {
+    BOOL m = [self merged];
+    UIImage *img = [UIImage systemImageNamed:m ? @"square.stack.3d.up.fill" : @"square.stack.3d.up"];
+    UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithImage:img style:UIBarButtonItemStylePlain target:self action:@selector(toggleMerge)];
+    b.tintColor = m ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
+    b.accessibilityLabel = m ? @"Đang gộp theo số" : @"Gộp theo số";
+    self.navigationItem.rightBarButtonItem = b;
+    self.navigationItem.prompt = nil;
+    self.navigationItem.title = m ? @"Gần đây · gộp theo số" : @"Gần đây";
+}
+
+- (void)toggleMerge {
+    BOOL m = ![self merged];
+    [NSUserDefaults.standardUserDefaults setBool:m forKey:kMergeKey];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self updateMergeButton];
+    [self rebuild];
+}
+
 - (void)reloadData {
     [[QDStore shared] reloadWithCompletion:^{
         [self renderSlots];
@@ -304,7 +327,7 @@ static NSString *foldVN(NSString *s) {
 
     NSMutableArray *titles = [NSMutableArray array];
     NSMutableArray *groups = [NSMutableArray array];
-    for (QDCall *c in store.calls) {
+    for (QDCall *c in ([self merged] ? store.mergedCalls : store.calls)) {
         if (![self call:c passesFilter:self.filter.selectedSegmentIndex]) continue;
         if (q.length) {
             BOOL hit = (c.name && [foldVN(c.name) containsString:q]) || (qDigits.length >= 3 && [c.number containsString:qDigits]);
@@ -351,7 +374,8 @@ static NSString *foldVN(NSString *s) {
 - (QDCall *)callAt:(NSIndexPath *)ip { return self.dayCalls[ip.section][ip.row]; }
 
 - (NSString *)displayNameFor:(QDCall *)c {
-    return c.name.length ? c.name : QDFormatNumber(c.number);
+    if (c.name.length) return c.name;
+    return c.number.length ? QDFormatNumber(c.number) : @"Số ẩn";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -383,7 +407,10 @@ static NSString *foldVN(NSString *s) {
         case QDCallCancelled: detail = @"Không bắt máy"; break;
         default:              detail = QDDurationText(c.duration); break;
     }
+    if ([self merged] && c.count > 1 && c.totalDuration > 0) detail = [NSString stringWithFormat:@"Tổng %@", QDDurationText(c.totalDuration)];
     cell.detail.text = c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, detail] : detail;
+    cell.accessoryType = UITableViewCellAccessoryDetailButton;
+    cell.tintColor = UIColor.systemGreenColor;
     return cell;
 }
 
@@ -393,6 +420,17 @@ static NSString *foldVN(NSString *s) {
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:c.number forKey:@"lastNumber"];
     QDDial(c.number);
+}
+
+- (void)tableView:(UITableView *)tv accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)ip {
+    QDCall *c = [self callAt:ip];
+    CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:c.number name:c.name];
+    __weak typeof(self) ws = self;
+    d.onAddFavorite = ^(NSString *name, NSString *number) {
+        [ws addFavoriteName:name number:number atSlot:-1];
+        [ws.navigationController popViewControllerAnimated:YES];
+    };
+    [self.navigationController pushViewController:d animated:YES];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tv trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)ip {
@@ -426,64 +464,24 @@ static NSString *foldVN(NSString *s) {
         UIAction *fav = [UIAction actionWithTitle:@"Thêm vào 10 số" image:[UIImage systemImageNamed:@"star"] identifier:nil handler:^(UIAction *a) {
             [self addFavoriteName:c.name.length ? c.name : c.number number:c.number atSlot:-1];
         }];
-        return [UIMenu menuWithTitle:[self displayNameFor:c] children:@[call, zalo, copy, remind, fav]];
+        UIAction *label = [UIAction actionWithTitle:@"Gắn nhãn" image:[UIImage systemImageNamed:@"tag"] identifier:nil handler:^(UIAction *a) {
+            QDAskLabel(self, c.number, ^{ [self.table reloadData]; });
+        }];
+        UIAction *info = [UIAction actionWithTitle:@"Thông tin" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *a) {
+            [self tableView:tv accessoryButtonTappedForRowWithIndexPath:ip];
+        }];
+        return [UIMenu menuWithTitle:[self displayNameFor:c] children:@[call, zalo, copy, label, remind, fav, info]];
     }];
 }
 
 #pragma mark - Nhắc gọi lại
 
 - (void)askReminderFor:(QDCall *)c {
-    NSString *name = [self displayNameFor:c];
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Nhắc gọi lại %@", name] message:nil
-                                                        preferredStyle:UIAlertControllerStyleActionSheet];
-    void (^add)(NSString *, NSDate *) = ^(NSString *t, NSDate *d) {
-        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            [self scheduleCallback:c.number name:name at:d];
-        }]];
-    };
-    add(@"Sau 15 phút", [NSDate dateWithTimeIntervalSinceNow:15 * 60]);
-    add(@"Sau 1 giờ", [NSDate dateWithTimeIntervalSinceNow:3600]);
-    NSCalendar *cal = NSCalendar.currentCalendar;
-    NSDate *tonight = [cal dateBySettingHour:20 minute:0 second:0 ofDate:NSDate.date options:0];
-    if ([tonight timeIntervalSinceNow] > 60) add(@"Tối nay 20:00", tonight);
-    else add(@"Sáng mai 8:00", [cal dateBySettingHour:8 minute:0 second:0
-                                               ofDate:[cal dateByAddingUnit:NSCalendarUnitDay value:1 toDate:NSDate.date options:0] options:0]);
-    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
-    a.popoverPresentationController.sourceView = self.view;
-    a.popoverPresentationController.sourceRect = self.view.bounds;
-    [self presentViewController:a animated:YES completion:nil];
-}
-
-- (void)scheduleCallback:(NSString *)number name:(NSString *)name at:(NSDate *)when {
-    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
-    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *e) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!granted) { [self flash:@"Chưa cho phép thông báo cho Gọi nhanh"]; return; }
-            UNMutableNotificationContent *c = [UNMutableNotificationContent new];
-            c.title = [NSString stringWithFormat:@"Gọi lại cho %@", name];
-            c.body = [NSString stringWithFormat:@"%@ — chạm để gọi", QDFormatNumber(number)];
-            c.sound = UNNotificationSound.defaultSound;
-            c.userInfo = @{ @"qdCallback": number };
-            UNTimeIntervalNotificationTrigger *t = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:MAX(5, [when timeIntervalSinceNow]) repeats:NO];
-            NSString *rid = [NSString stringWithFormat:@"qd.callback.%@.%.0f", number, NSDate.date.timeIntervalSince1970];
-            [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:rid content:c trigger:t] withCompletionHandler:^(NSError *err) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    NSDateFormatter *f = [NSDateFormatter new];
-                    f.dateFormat = @"HH:mm";
-                    [self flash:err ? @"Không hẹn được" : [NSString stringWithFormat:@"Đã hẹn gọi lại lúc %@", [f stringFromDate:when]]];
-                });
-            }];
-        });
-    }];
+    QDAskReminder(self, c.number, [self displayNameFor:c], self.view);
 }
 
 - (void)flash:(NSString *)msg {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:msg message:nil preferredStyle:UIAlertControllerStyleAlert];
-    [self presentViewController:a animated:YES completion:^{
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [a dismissViewControllerAnimated:YES completion:nil];
-        });
-    }];
+    QDFlash(self, msg);
 }
 
 #pragma mark - 10 số tự chọn

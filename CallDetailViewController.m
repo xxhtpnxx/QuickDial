@@ -1,0 +1,284 @@
+// Màn hình ⓘ: thông tin số, Zalo, sao chép, nhãn, lịch sử gọi với số này.
+
+#import "CallDetailViewController.h"
+#import "QDStore.h"
+#import "PhoneUtils.h"
+
+static UIImage *dotImage(UIColor *c) {
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(10, 10)];
+    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [c setFill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 10, 10)] fill];
+    }];
+}
+
+static UIColor *kindColor(QDCall *c) {
+    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return [UIColor colorWithRed:0.69 green:0.32 blue:0.87 alpha:1];
+    switch (c.kind) {
+        case QDCallMissed:    return UIColor.systemRedColor;
+        case QDCallIn:        return UIColor.systemGreenColor;
+        case QDCallOut:       return UIColor.systemBlueColor;
+        case QDCallCancelled: return UIColor.systemOrangeColor;
+    }
+    return UIColor.grayColor;
+}
+
+static NSString *kindText(QDCall *c) {
+    NSString *t;
+    switch (c.kind) {
+        case QDCallMissed:    t = @"Gọi nhỡ"; break;
+        case QDCallIn:        t = @"Gọi đến"; break;
+        case QDCallOut:       t = @"Gọi đi"; break;
+        case QDCallCancelled: t = @"Gọi đi · không bắt máy"; break;
+    }
+    return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
+}
+
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowFavorite };
+
+@interface CallDetailViewController ()
+@property (nonatomic, copy) NSString *number;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, strong) NSArray<QDCall *> *history;
+@property (nonatomic, strong) NSArray<NSNumber *> *rows;
+@property (nonatomic, strong) UILabel *subLabel;
+@end
+
+@implementation CallDetailViewController
+
+- (instancetype)initWithNumber:(NSString *)number name:(NSString *)name {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        _number = [number copy];
+        _name = [name copy];
+    }
+    return self;
+}
+
+- (NSString *)zaloLink { return [@"zalo.me/" stringByAppendingString:QDNormalizeVN(self.number)]; }
+- (BOOL)isPhone { return QDNormalizeVN(self.number).length >= 8; }
+- (NSString *)displayName { return self.name.length ? self.name : (self.number.length ? QDFormatNumber(self.number) : @"Số ẩn"); }
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"Thông tin";
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+
+    NSMutableArray *h = [NSMutableArray array];
+    for (QDCall *c in [QDStore shared].rawCalls) if ([c.number isEqualToString:self.number]) [h addObject:c];
+    self.history = h;
+
+    NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
+    if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
+    if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
+    [rows addObject:@(QDRowCopy)];
+    if (self.onAddFavorite && self.number.length) [rows addObject:@(QDRowFavorite)];
+    self.rows = rows;
+
+    [self buildHeader];
+}
+
+- (void)buildHeader {
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 232)];
+
+    UILabel *avatar = [UILabel new];
+    NSMutableString *ini = [NSMutableString string];
+    for (NSString *p in [[self displayName] componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
+        if (p.length && ini.length < 2) [ini appendString:[[p substringWithRange:[p rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString]];
+    }
+    avatar.text = ini.length ? ini : @"?";
+    avatar.font = [UIFont systemFontOfSize:28 weight:UIFontWeightMedium];
+    avatar.textAlignment = NSTextAlignmentCenter;
+    avatar.textColor = UIColor.whiteColor;
+    avatar.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
+    avatar.layer.cornerRadius = 36;
+    avatar.layer.masksToBounds = YES;
+
+    UILabel *nameL = [UILabel new];
+    nameL.text = [self displayName];
+    nameL.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+    nameL.textAlignment = NSTextAlignmentCenter;
+    nameL.adjustsFontSizeToFitWidth = YES;
+    nameL.minimumScaleFactor = 0.6;
+
+    self.subLabel = [UILabel new];
+    self.subLabel.font = [UIFont systemFontOfSize:15];
+    self.subLabel.textColor = UIColor.secondaryLabelColor;
+    self.subLabel.textAlignment = NSTextAlignmentCenter;
+    [self updateSubLabel];
+
+    // Hàng nút nhanh
+    NSMutableArray *btns = [NSMutableArray array];
+    [btns addObject:[self actionButton:@"Gọi" icon:@"phone.fill" color:UIColor.systemGreenColor action:@selector(doCall)]];
+    if ([self isPhone]) [btns addObject:[self actionButton:@"Zalo" icon:@"bubble.left.fill" color:[UIColor colorWithRed:0 green:0.41 blue:1 alpha:1] action:@selector(doZalo)]];
+    [btns addObject:[self actionButton:@"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemGrayColor action:@selector(doCopy)]];
+    [btns addObject:[self actionButton:@"Nhắc" icon:@"alarm.fill" color:UIColor.systemOrangeColor action:@selector(doRemind:)]];
+    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:btns];
+    bar.distribution = UIStackViewDistributionFillEqually;
+    bar.spacing = 8;
+
+    for (UIView *v in @[avatar, nameL, self.subLabel, bar]) {
+        v.translatesAutoresizingMaskIntoConstraints = NO;
+        [header addSubview:v];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [avatar.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [avatar.centerXAnchor constraintEqualToAnchor:header.centerXAnchor],
+        [avatar.widthAnchor constraintEqualToConstant:72],
+        [avatar.heightAnchor constraintEqualToConstant:72],
+        [nameL.topAnchor constraintEqualToAnchor:avatar.bottomAnchor constant:10],
+        [nameL.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [nameL.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [self.subLabel.topAnchor constraintEqualToAnchor:nameL.bottomAnchor constant:4],
+        [self.subLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [self.subLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [bar.topAnchor constraintEqualToAnchor:self.subLabel.bottomAnchor constant:16],
+        [bar.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [bar.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [bar.heightAnchor constraintEqualToConstant:58],
+    ]];
+    self.tableView.tableHeaderView = header;
+}
+
+- (void)updateSubLabel {
+    NSMutableArray *parts = [NSMutableArray array];
+    if (self.name.length && self.number.length) [parts addObject:QDFormatNumber(self.number)];
+    NSString *c = QDCarrierFor(self.number);
+    if (c) [parts addObject:c];
+    NSString *tag = QDLabelFor(self.number);
+    if (tag) [parts addObject:[@"#" stringByAppendingString:tag]];
+    self.subLabel.text = parts.count ? [parts componentsJoinedByString:@" · "] : @" ";
+}
+
+- (UIButton *)actionButton:(NSString *)title icon:(NSString *)icon color:(UIColor *)color action:(SEL)sel {
+    UIButtonConfiguration *cfg = [UIButtonConfiguration filledButtonConfiguration];
+    cfg.title = title;
+    cfg.image = [UIImage systemImageNamed:icon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]];
+    cfg.imagePlacement = NSDirectionalRectEdgeTop;
+    cfg.imagePadding = 4;
+    cfg.baseBackgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    cfg.baseForegroundColor = color;
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
+        NSMutableDictionary *m = [a mutableCopy];
+        m[NSFontAttributeName] = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+        return m;
+    };
+    UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+    [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+#pragma mark - Hành động
+
+- (void)doCall {
+    if (!self.number.length) return;
+    [NSUserDefaults.standardUserDefaults setObject:self.number forKey:@"lastNumber"];
+    QDDial(self.number);
+}
+- (void)doZalo { QDOpenZalo(self.number); }
+- (void)doCopy {
+    UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
+    QDFlash(self, @"Đã sao chép số");
+}
+- (void)doRemind:(UIView *)sender { QDAskReminder(self, self.number, [self displayName], sender); }
+
+#pragma mark - Bảng
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    return s == 0 ? self.rows.count : self.history.count;
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
+    if (s == 0) return nil;
+    double total = 0;
+    for (QDCall *c in self.history) total += c.duration;
+    return [NSString stringWithFormat:@"Lịch sử · %lu cuộc · %@", (unsigned long)self.history.count, QDDurationText(total)];
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    if (ip.section == 1) {
+        UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"h"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"h"];
+        QDCall *c = self.history[ip.row];
+        static NSDateFormatter *f;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ f = [NSDateFormatter new]; f.dateFormat = @"dd/MM/yyyy  HH:mm"; });
+        cell.imageView.image = dotImage(kindColor(c));
+        cell.textLabel.text = [f stringFromDate:c.date];
+        cell.textLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightRegular];
+        NSString *d = (c.kind == QDCallMissed || c.kind == QDCallCancelled) ? kindText(c) : [NSString stringWithFormat:@"%@ · %@", kindText(c), QDDurationText(c.duration)];
+        cell.detailTextLabel.text = d;
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        return cell;
+    }
+
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"i"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"i"];
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.textLabel.textColor = UIColor.labelColor;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    switch ((QDInfoRow)self.rows[ip.row].integerValue) {
+        case QDRowNumber:
+            cell.textLabel.text = @"Số điện thoại";
+            cell.detailTextLabel.text = self.number.length ? QDFormatNumber(QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number) : @"Số ẩn";
+            cell.detailTextLabel.textColor = UIColor.systemGreenColor;
+            break;
+        case QDRowCarrier:
+            cell.textLabel.text = @"Nhà mạng";
+            cell.detailTextLabel.text = QDCarrierFor(self.number);
+            break;
+        case QDRowLabel:
+            cell.textLabel.text = @"Nhãn";
+            cell.detailTextLabel.text = QDLabelFor(self.number) ?: @"Thêm nhãn";
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            break;
+        case QDRowZalo:
+            cell.textLabel.text = @"Zalo";
+            cell.detailTextLabel.text = [self zaloLink];
+            cell.detailTextLabel.textColor = UIColor.systemBlueColor;
+            break;
+        case QDRowZaloCopy:
+            cell.textLabel.text = @"Sao chép link Zalo";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            break;
+        case QDRowCopy:
+            cell.textLabel.text = @"Sao chép số";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            break;
+        case QDRowFavorite:
+            cell.textLabel.text = @"Thêm vào 10 số";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            break;
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section != 0) return;
+    switch ((QDInfoRow)self.rows[ip.row].integerValue) {
+        case QDRowNumber:   [self doCall]; break;
+        case QDRowCarrier:  break;
+        case QDRowLabel:
+            QDAskLabel(self, self.number, ^{
+                [self updateSubLabel];
+                [self.tableView reloadData];
+            });
+            break;
+        case QDRowZalo:     [self doZalo]; break;
+        case QDRowZaloCopy:
+            UIPasteboard.generalPasteboard.string = [@"https://" stringByAppendingString:[self zaloLink]];
+            QDFlash(self, @"Đã sao chép link Zalo");
+            break;
+        case QDRowCopy:     [self doCopy]; break;
+        case QDRowFavorite:
+            if (self.onAddFavorite) self.onAddFavorite([self displayName], self.number);
+            break;
+    }
+}
+
+@end

@@ -128,6 +128,8 @@ static NSArray<QDCall *> *loadFromFramework(void) {
 
 @interface QDStore ()
 @property (nonatomic, strong) NSArray<QDCall *> *calls;
+@property (nonatomic, strong) NSArray<QDCall *> *mergedCalls;
+@property (nonatomic, strong) NSArray<QDCall *> *rawCalls;
 @property (nonatomic, copy) NSString *historyError;
 @property (nonatomic, copy) NSString *monthStats;
 @property (nonatomic, strong) NSDictionary<NSString *, NSString *> *contactNames;   // số → tên
@@ -191,12 +193,26 @@ static NSArray<QDCall *> *loadFromFramework(void) {
                 ((last.app == nil && c.app == nil) || [last.app isEqualToString:c.app]) &&
                 [cal isDate:last.date inSameDayAsDate:c.date]) {
                 last.count += 1;
+                last.totalDuration += c.duration;
                 continue;
             }
             QDCall *g = [QDCall new];
             g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-            g.kind = c.kind; g.app = c.app; g.count = 1;
+            g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
             [grouped addObject:g];
+        }
+
+        // Gộp theo số: mỗi số một dòng, lấy cuộc mới nhất làm đại diện
+        NSMutableDictionary<NSString *, QDCall *> *byNumber = [NSMutableDictionary dictionary];
+        NSMutableArray<QDCall *> *merged = [NSMutableArray array];
+        for (QDCall *c in raw) {
+            QDCall *g = byNumber[c.number];
+            if (g) { g.count += 1; g.totalDuration += c.duration; continue; }
+            g = [QDCall new];
+            g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
+            g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
+            byNumber[c.number] = g;
+            [merged addObject:g];
         }
 
         // Số trong lịch sử cũng dùng để gợi ý
@@ -233,6 +249,8 @@ static NSArray<QDCall *> *loadFromFramework(void) {
             self.contactNames = names;
             self.entries = entries;
             self.calls = grouped;
+            self.mergedCalls = merged;
+            self.rawCalls = raw;
             self.historyError = raw.count ? nil : (err ?: @"Chưa có cuộc gọi nào");
             self.monthStats = stats;
             if (done) done();

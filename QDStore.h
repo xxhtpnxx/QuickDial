@@ -14,12 +14,15 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 @property (nonatomic, assign) double duration;
 @property (nonatomic, assign) QDCallKind kind;
 @property (nonatomic, copy) NSString *app;         // "Zalo", "Messenger", "FaceTime"... nil = điện thoại thường
-@property (nonatomic, assign) NSInteger count;     // số cuộc gộp liên tiếp
+@property (nonatomic, assign) NSInteger count;     // số cuộc gộp
+@property (nonatomic, assign) double totalDuration;
 @end
 
 @interface QDStore : NSObject
 + (instancetype)shared;
-@property (nonatomic, readonly) NSArray<QDCall *> *calls;      // đã gộp, mới nhất trước
+@property (nonatomic, readonly) NSArray<QDCall *> *calls;      // gộp cuộc liên tiếp, mới nhất trước
+@property (nonatomic, readonly) NSArray<QDCall *> *mergedCalls; // gộp theo số: mỗi số một dòng
+@property (nonatomic, readonly) NSArray<QDCall *> *rawCalls;    // từng cuộc gọi
 @property (nonatomic, readonly) NSString *historyError;        // nil nếu đọc được
 @property (nonatomic, readonly) NSString *monthStats;          // dòng thống kê tháng
 - (void)reloadWithCompletion:(void (^)(void))done;

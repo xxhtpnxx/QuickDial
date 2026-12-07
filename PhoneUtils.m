@@ -1,6 +1,7 @@
 #import "PhoneUtils.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <UserNotifications/UserNotifications.h>
 
 NSString *QDCleanNumber(NSString *s) {
     NSMutableString *out = [NSMutableString string];
@@ -131,5 +132,92 @@ void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *numb
     UIView *sv = source ?: from.view;
     a.popoverPresentationController.sourceView = sv;
     a.popoverPresentationController.sourceRect = sv.bounds;
+    [from presentViewController:a animated:YES completion:nil];
+}
+
+void QDSetLabel(NSString *number, NSString *label) {
+    QDReloadLabels();
+    NSMutableDictionary *d = [gLabels mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *n = QDNormalizeVN(number);
+    if (!n.length) return;
+    label = [label stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (label.length) d[n] = label; else [d removeObjectForKey:n];
+    CFPreferencesSetAppValue(CFSTR("PTNumberLabels"), (__bridge CFPropertyListRef)d, CFSTR("com.apple.mobilephone"));
+    CFPreferencesAppSynchronize(CFSTR("com.apple.mobilephone"));
+    gLabels = d;
+}
+
+void QDFlash(UIViewController *from, NSString *msg) {
+    if (!from) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:msg message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [from presentViewController:a animated:YES completion:^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [a dismissViewControllerAnimated:YES completion:nil];
+        });
+    }];
+}
+
+static void QDScheduleCallback(UIViewController *from, NSString *number, NSString *name, NSDate *when) {
+    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!granted) { QDFlash(from, @"Chưa cho phép thông báo cho Gọi nhanh"); return; }
+            UNMutableNotificationContent *c = [UNMutableNotificationContent new];
+            c.title = [NSString stringWithFormat:@"Gọi lại cho %@", name];
+            c.body = [NSString stringWithFormat:@"%@ — chạm để gọi", QDFormatNumber(number)];
+            c.sound = UNNotificationSound.defaultSound;
+            c.userInfo = @{ @"qdCallback": number };
+            UNTimeIntervalNotificationTrigger *t = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:MAX(5, [when timeIntervalSinceNow]) repeats:NO];
+            NSString *rid = [NSString stringWithFormat:@"qd.callback.%@.%.0f", number, NSDate.date.timeIntervalSince1970];
+            [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:rid content:c trigger:t] withCompletionHandler:^(NSError *err) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSDateFormatter *f = [NSDateFormatter new];
+                    f.dateFormat = @"HH:mm";
+                    QDFlash(from, err ? @"Không hẹn được" : [NSString stringWithFormat:@"Đã hẹn gọi lại lúc %@", [f stringFromDate:when]]);
+                });
+            }];
+        });
+    }];
+}
+
+void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIView *source) {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Nhắc gọi lại %@", name] message:nil
+                                                        preferredStyle:UIAlertControllerStyleActionSheet];
+    void (^add)(NSString *, NSDate *) = ^(NSString *t, NSDate *d) {
+        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            QDScheduleCallback(from, number, name, d);
+        }]];
+    };
+    add(@"Sau 15 phút", [NSDate dateWithTimeIntervalSinceNow:15 * 60]);
+    add(@"Sau 1 giờ", [NSDate dateWithTimeIntervalSinceNow:3600]);
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    NSDate *tonight = [cal dateBySettingHour:20 minute:0 second:0 ofDate:NSDate.date options:0];
+    if ([tonight timeIntervalSinceNow] > 60) add(@"Tối nay 20:00", tonight);
+    else add(@"Sáng mai 8:00", [cal dateBySettingHour:8 minute:0 second:0
+                                               ofDate:[cal dateByAddingUnit:NSCalendarUnitDay value:1 toDate:NSDate.date options:0] options:0]);
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    UIView *sv = source ?: from.view;
+    a.popoverPresentationController.sourceView = sv;
+    a.popoverPresentationController.sourceRect = sv.bounds;
+    [from presentViewController:a animated:YES completion:nil];
+}
+
+void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void)) {
+    NSString *current = QDLabelFor(number);
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Nhãn cho %@", QDFormatNumber(QDNormalizeVN(number))]
+                                                               message:@"Chọn nhanh hoặc tự nhập" preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Ví dụ: Shipper, Ngân hàng…";
+        tf.text = current;
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    __weak UIAlertController *wa = a;
+    void (^save)(NSString *) = ^(NSString *l) { QDSetLabel(number, l); if (done) done(); };
+    [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { save(wa.textFields.firstObject.text); }]];
+    for (NSString *q in @[@"Shipper", @"Ngân hàng", @"Quảng cáo", @"Lừa đảo"]) {
+        [a addAction:[UIAlertAction actionWithTitle:q style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { save(q); }]];
+    }
+    if (current) [a addAction:[UIAlertAction actionWithTitle:@"Xoá nhãn" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { save(nil); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
     [from presentViewController:a animated:YES completion:nil];
 }
