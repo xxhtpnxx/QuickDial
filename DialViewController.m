@@ -402,22 +402,45 @@ static NSString *QDFirstPhoneIn(NSString *text) {
 }
 
 - (void)pasteFromClipboard {
-    UIPasteboard *pb = UIPasteboard.generalPasteboard;
     NSString *s = nil;
-    if (pb.hasStrings) {
+    @try {
+        UIPasteboard *pb = UIPasteboard.generalPasteboard;
         s = pb.string;
         if (!s.length) for (NSString *x in pb.strings) if (x.length) { s = x; break; }
-    }
-    if (!s.length && pb.hasURLs) {
-        NSURL *u = pb.URL;
-        s = [(u.resourceSpecifier ?: u.absoluteString) stringByRemovingPercentEncoding];
-    }
+        if (!s.length) {
+            NSURL *u = pb.URL;
+            if (u) s = [(u.resourceSpecifier ?: u.absoluteString) stringByRemovingPercentEncoding];
+        }
+    } @catch (NSException *e) { s = nil; }
+
     NSString *num = QDFirstPhoneIn(s);
-    if (!num.length) {
-        QDFlash(self, @"Bộ nhớ tạm chưa có số điện thoại");
-        return;
-    }
-    [self applyPasted:num];
+    if (num.length) { [self applyPasted:num]; return; }
+
+    // iOS có thể chặn app đọc thẳng bộ nhớ tạm → dùng ô nhập, dán bằng menu của iOS
+    [self askPasteManually];
+}
+
+- (void)askPasteManually {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Dán số"
+                                                               message:@"Chạm vào ô bên dưới → chọn Dán → Xong"
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.placeholder = @"Dán số hoặc đoạn chữ có số";
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+        tf.keyboardType = UIKeyboardTypePhonePad;
+    }];
+    __weak UIAlertController *wa = a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertAction *ok = [UIAlertAction actionWithTitle:@"Xong" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *num = QDFirstPhoneIn(wa.textFields.firstObject.text);
+        if (num.length) [self applyPasted:num];
+        else QDFlash(self, @"Không thấy số điện thoại");
+    }];
+    [a addAction:ok];
+    a.preferredAction = ok;
+    [self presentViewController:a animated:YES completion:^{
+        [wa.textFields.firstObject becomeFirstResponder];
+    }];
 }
 
 - (void)numberLongPress:(UILongPressGestureRecognizer *)g {
