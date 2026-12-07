@@ -18,7 +18,10 @@
     UITabBarController *tabs = [UITabBarController new];
     UINavigationController *settings = [[UINavigationController alloc] initWithRootViewController:[SettingsViewController new]];
     settings.tabBarItem = settings.viewControllers.firstObject.tabBarItem;
-    tabs.viewControllers = @[[DialViewController new], recents, contacts, settings];
+    // Thứ tự: Cài đặt – Danh bạ – Bàn phím – Gần đây; mở app vào Bàn phím
+    DialViewController *dial = [DialViewController new];
+    tabs.viewControllers = @[settings, contacts, dial, recents];
+    tabs.selectedViewController = dial;
     tabs.tabBar.tintColor = UIColor.systemGreenColor;
     tabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 

@@ -289,10 +289,12 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
         NSString *n = c.numbers.firstObject;
         [a addAction:[UIAlertAction actionWithTitle:@"Chép vào bàn phím" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
             UITabBarController *tbc = self.tabBarController;
-            DialViewController *dial = (DialViewController *)tbc.viewControllers.firstObject;
-            if ([dial isKindOfClass:DialViewController.class]) {
-                [dial setNumberString:n];
-                tbc.selectedIndex = 0;
+            for (UIViewController *vc in tbc.viewControllers) {
+                if ([vc isKindOfClass:DialViewController.class]) {
+                    [(DialViewController *)vc setNumberString:n];
+                    tbc.selectedViewController = vc;
+                    break;
+                }
             }
         }]];
     }
