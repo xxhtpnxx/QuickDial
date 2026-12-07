@@ -15,14 +15,14 @@ static UIColor *hexColor(uint32_t v) {
 }
 
 static UIColor *colorForCall(QDCall *c) {
-    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return hexColor(0xAF52DE);
+    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return UIColor.systemPurpleColor;
     switch (c.kind) {
-        case QDCallMissed:    return hexColor(0xFF3B30);
-        case QDCallIn:        return hexColor(0x34C759);
-        case QDCallOut:       return hexColor(0x007AFF);
-        case QDCallCancelled: return hexColor(0xFF9500);
+        case QDCallMissed:    return UIColor.systemRedColor;
+        case QDCallIn:        return UIColor.systemGreenColor;
+        case QDCallOut:       return UIColor.systemBlueColor;
+        case QDCallCancelled: return UIColor.systemOrangeColor;
     }
-    return UIColor.grayColor;
+    return UIColor.labelColor;
 }
 
 static NSString *initialsFor(NSString *name) {
@@ -386,7 +386,7 @@ static NSString *foldVN(NSString *s) {
     NSString *title = [self displayNameFor:c];
     if (c.count > 1) title = [title stringByAppendingFormat:@" (%ld)", (long)c.count];
     cell.title.text = title;
-    cell.title.textColor = (c.kind == QDCallMissed) ? UIColor.systemRedColor : UIColor.labelColor;
+    cell.title.textColor = colorForCall(c);   // tên/số cùng màu với chấm
 
     NSMutableArray *parts = [NSMutableArray array];
     if (c.name.length) [parts addObject:QDFormatNumber(c.number)];

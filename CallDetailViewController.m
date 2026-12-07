@@ -13,7 +13,7 @@ static UIImage *dotImage(UIColor *c) {
 }
 
 static UIColor *kindColor(QDCall *c) {
-    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return [UIColor colorWithRed:0.69 green:0.32 blue:0.87 alpha:1];
+    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return UIColor.systemPurpleColor;
     switch (c.kind) {
         case QDCallMissed:    return UIColor.systemRedColor;
         case QDCallIn:        return UIColor.systemGreenColor;
@@ -207,6 +207,8 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
         cell.imageView.image = dotImage(kindColor(c));
         cell.textLabel.text = [f stringFromDate:c.date];
         cell.textLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightRegular];
+        cell.textLabel.textColor = kindColor(c);
+        cell.detailTextLabel.textColor = kindColor(c);
         NSString *d = (c.kind == QDCallMissed || c.kind == QDCallCancelled) ? kindText(c) : [NSString stringWithFormat:@"%@ · %@", kindText(c), QDDurationText(c.duration)];
         cell.detailTextLabel.text = d;
         cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
