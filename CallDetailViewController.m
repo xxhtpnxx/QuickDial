@@ -13,12 +13,11 @@ static UIImage *dotImage(UIColor *c) {
 }
 
 static UIColor *kindColor(QDCall *c) {
-    if (c.app && ![c.app isEqualToString:@"FaceTime"]) return UIColor.systemPurpleColor;
     switch (c.kind) {
         case QDCallMissed:    return UIColor.systemRedColor;
         case QDCallIn:        return UIColor.systemGreenColor;
         case QDCallOut:       return UIColor.systemBlueColor;
-        case QDCallCancelled: return UIColor.systemOrangeColor;
+        case QDCallCancelled: return UIColor.systemBlueColor;     // gọi đi không bắt máy = màu gọi đi
     }
     return UIColor.grayColor;
 }
