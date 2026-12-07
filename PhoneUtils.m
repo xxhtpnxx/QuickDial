@@ -224,14 +224,14 @@ void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void)) {
 }
 
 void QDOpenAppBundle(NSString *bundleId);
+static UIViewController *QDTopVC(void);
 
-// Gọi lại qua app (Zalo, Messenger...) giống app Điện thoại: nhờ TelephonyUtilities mở app với mã người gọi
-void QDDialVia(NSString *handle, NSString *providerId) {
-    if (!handle.length) return;
-    if (!providerId.length || [providerId.lowercaseString containsString:@"telephony"]) { QDDial(handle); return; }
-
+// Gửi yêu cầu gọi qua app tới TelephonyUtilities (giống app Điện thoại).
+// done(nil) nếu đã gửi được, done(@"lý do") nếu không.
+static void QDTUDial(NSString *handle, NSString *providerId, NSInteger handleType, void (^done)(NSString *err)) {
     dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
     Class CC = objc_getClass("TUCallCenter"), DR = objc_getClass("TUDialRequest"), H = objc_getClass("TUHandle");
+    if (!CC || !DR || !H) { done(@"thiếu TelephonyUtilities"); return; }
     @try {
         id center = ((id (*)(id, SEL))objc_msgSend)(CC, NSSelectorFromString(@"sharedInstance"));
         id pm = [center valueForKey:@"providerManager"];
@@ -242,29 +242,84 @@ void QDDialVia(NSString *handle, NSString *providerId) {
             id dict = [pm valueForKey:@"providersByIdentifier"];
             if ([dict isKindOfClass:NSDictionary.class]) provider = dict[providerId];
         }
-        if (provider && DR && H) {
-            id req = ((id (*)(id, SEL, id))objc_msgSend)([DR alloc], NSSelectorFromString(@"initWithProvider:"), provider);
-            id h = nil;
-            SEL hs = NSSelectorFromString(@"handleWithDestinationID:");
-            if ([H respondsToSelector:hs]) h = ((id (*)(id, SEL, id))objc_msgSend)(H, hs, handle);
-            if (h) [req setValue:h forKey:@"handle"];
-            SEL launch = NSSelectorFromString(@"launchAppForDialRequest:completion:");
-            if ([center respondsToSelector:launch]) {
-                NSString *pid = [providerId copy];
-                void (^done)(id) = ^(id err) {
-                    // Gọi thẳng không được → mở app để người dùng gọi tiếp trong app
-                    if (err) dispatch_async(dispatch_get_main_queue(), ^{ QDOpenAppBundle(pid); });
-                };
-                ((void (*)(id, SEL, id, id))objc_msgSend)(center, launch, req, done);
-                return;
-            }
-            SEL dial = NSSelectorFromString(@"dialWithRequest:");
-            if ([center respondsToSelector:dial]) { ((id (*)(id, SEL, id))objc_msgSend)(center, dial, req); return; }
-        }
-    } @catch (NSException *e) {}
+        if (!provider) { done(@"không thấy nhà cung cấp gọi"); return; }
 
-    // Dự phòng: mở app gọi (người dùng tự bấm gọi trong app)
-    QDOpenAppBundle(providerId);
+        // Kiểu mã đúng như lịch sử: ID Zalo là "mã chung", không phải số điện thoại
+        NSInteger type = handleType > 0 ? handleType : (QDLooksLikePhone(handle) ? 2 : 1);
+        id h = nil;
+        SEL initTV = NSSelectorFromString(@"initWithType:value:");
+        if ([H instancesRespondToSelector:initTV]) h = ((id (*)(id, SEL, NSInteger, id))objc_msgSend)([H alloc], initTV, type, handle);
+        if (!h) h = ((id (*)(id, SEL, id))objc_msgSend)(H, NSSelectorFromString(@"handleWithDestinationID:"), handle);
+
+        id req = ((id (*)(id, SEL, id))objc_msgSend)([DR alloc], NSSelectorFromString(@"initWithProvider:"), provider);
+        [req setValue:h forKey:@"handle"];
+        SEL launch = NSSelectorFromString(@"launchAppForDialRequest:completion:");
+        if ([center respondsToSelector:launch]) {
+            void (^cb)(id) = ^(id err) {
+                dispatch_async(dispatch_get_main_queue(), ^{ done(err ? [err description] : nil); });
+            };
+            ((void (*)(id, SEL, id, id))objc_msgSend)(center, launch, req, cb);
+            return;
+        }
+        SEL dial = NSSelectorFromString(@"dialWithRequest:");
+        if ([center respondsToSelector:dial]) {
+            id call = ((id (*)(id, SEL, id))objc_msgSend)(center, dial, req);
+            done(call ? nil : @"dialWithRequest trả về rỗng");
+            return;
+        }
+        done(@"TUCallCenter không hỗ trợ");
+    } @catch (NSException *e) {
+        done(e.reason ?: @"lỗi không rõ");
+    }
+}
+
+// Nhờ tweak trong SpringBoard gọi thay (SpringBoard có quyền cao hơn app)
+static void QDSpringBoardDial(NSString *handle, NSString *providerId, NSInteger handleType, void (^done)(NSString *err)) {
+    static void (^pending)(NSString *) = nil;
+    CFStringRef domain = CFSTR("com.tweak.quickdial.clip");
+    pending = [done copy];
+    CFPreferencesSetAppValue(CFSTR("dialHandle"), (__bridge CFStringRef)handle, domain);
+    CFPreferencesSetAppValue(CFSTR("dialProvider"), (__bridge CFStringRef)providerId, domain);
+    CFPreferencesSetAppValue(CFSTR("dialType"), (__bridge CFNumberRef)@(handleType), domain);
+    CFPreferencesSetAppValue(CFSTR("dialResult"), NULL, domain);
+    CFPreferencesAppSynchronize(domain);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/dial-request"), NULL, NULL, true);
+
+    // Đọc kết quả sau 2 giây
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        CFPreferencesAppSynchronize(domain);
+        NSString *r = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("dialResult"), domain));
+        void (^cb)(NSString *) = pending;
+        pending = nil;
+        if (!cb) return;
+        if (![r isKindOfClass:NSString.class]) { cb(@"SpringBoard không trả lời (đã respring chưa?)"); return; }
+        cb([r isEqualToString:@"ok"] ? nil : r);
+    });
+}
+
+// Gọi lại qua app (Zalo, Messenger...) giống app Điện thoại
+void QDDialVia(NSString *handle, NSString *providerId, NSInteger handleType) {
+    if (!handle.length) return;
+    if (!providerId.length || [providerId.lowercaseString containsString:@"telephony"]) { QDDial(handle); return; }
+    NSString *h = [handle copy], *p = [providerId copy];
+    QDTUDial(h, p, handleType, ^(NSString *err1) {
+        if (!err1) return;                                   // đã gửi yêu cầu gọi
+        QDSpringBoardDial(h, p, handleType, ^(NSString *err2) {
+            if (!err2) return;
+            QDOpenAppBundle(p);                              // cuối cùng: mở app
+            QDFlash(QDTopVC(), [NSString stringWithFormat:@"Chưa gọi thẳng được, đã mở app.\nLỗi: %@ / %@", err1, err2]);
+        });
+    });
+}
+
+static UIViewController *QDTopVC(void) {
+    UIWindow *key = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+        if ([s isKindOfClass:UIWindowScene.class])
+            for (UIWindow *w in ((UIWindowScene *)s).windows) if (w.isKeyWindow) key = w;
+    UIViewController *vc = key.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
 }
 
 // Số điện thoại VN: 0xxxxxxxxx (10 số) / 02xxxxxxxxx (11 số) hoặc bắt đầu bằng +

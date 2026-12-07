@@ -78,7 +78,12 @@ static const NSInteger kSecInfo = 1;
     // Lấy nhà cung cấp gọi (Zalo…) từ lịch sử nếu chưa có
     if (!self.providerId.length || !self.app.length) {
         for (QDCall *c in h) {
-            if (c.app.length) { if (!self.providerId.length) self.providerId = c.providerId; if (!self.app.length) self.app = c.app; break; }
+            if (c.app.length) {
+                if (!self.providerId.length) self.providerId = c.providerId;
+                if (!self.app.length) self.app = c.app;
+                if (!self.dialHandle.length) { self.dialHandle = c.dialHandle; self.handleType = c.handleType; }
+                break;
+            }
         }
     }
 
@@ -271,7 +276,7 @@ static const NSInteger kSecInfo = 1;
 - (void)doCall {
     if (!self.number.length) return;
     [NSUserDefaults.standardUserDefaults setObject:self.number forKey:@"lastNumber"];
-    QDDialVia(self.number, self.providerId);
+    QDDialVia(self.dialHandle ?: self.number, self.providerId, self.handleType);
 }
 - (void)doZalo { QDOpenZalo(self.number); }
 - (void)doCopy {

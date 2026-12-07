@@ -782,7 +782,7 @@ static NSString *foldVN(NSString *s) {
     QDCall *c = [self callAt:ip];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:c.number forKey:@"lastNumber"];
-    QDDialVia(c.number, c.providerId);
+    QDDialVia(c.dialHandle ?: c.number, c.providerId, c.handleType);
 }
 
 - (void)tableView:(UITableView *)tv accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)ip {
@@ -790,6 +790,8 @@ static NSString *foldVN(NSString *s) {
     CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:c.number name:c.name];
     d.providerId = c.providerId;
     d.app = c.app;
+    d.dialHandle = c.dialHandle;
+    d.handleType = c.handleType;
     __weak typeof(self) ws = self;
     d.onAddFavorite = ^(NSString *name, NSString *number) {
         [ws addFavoriteName:name number:number atSlot:-1];
@@ -820,7 +822,7 @@ static NSString *foldVN(NSString *s) {
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tv contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)ip point:(CGPoint)point {
     QDCall *c = [self callAt:ip];
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray *s) {
-        UIAction *call = [UIAction actionWithTitle:@"Gọi" image:[UIImage systemImageNamed:@"phone"] identifier:nil handler:^(UIAction *a) { QDDialVia(c.number, c.providerId); }];
+        UIAction *call = [UIAction actionWithTitle:@"Gọi" image:[UIImage systemImageNamed:@"phone"] identifier:nil handler:^(UIAction *a) { QDDialVia(c.dialHandle ?: c.number, c.providerId, c.handleType); }];
         UIAction *zalo = [UIAction actionWithTitle:@"Tìm trên Zalo" image:[UIImage systemImageNamed:@"bubble.left"] identifier:nil handler:^(UIAction *a) { QDOpenZalo(c.number); }];
         UIAction *copy = [UIAction actionWithTitle:@"Sao chép số" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a) {
             UIPasteboard.generalPasteboard.string = c.number;

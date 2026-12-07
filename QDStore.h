@@ -14,6 +14,8 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 @property (nonatomic, assign) double duration;
 @property (nonatomic, assign) QDCallKind kind;
 @property (nonatomic, copy) NSString *app;         // "Zalo", "Messenger", "FaceTime"... nil = điện thoại thường
+@property (nonatomic, copy) NSString *dialHandle;  // mã gọi thật qua app (vd "ZIDF…" của Zalo), nil = dùng number
+@property (nonatomic, assign) NSInteger handleType;  // kiểu mã: 1 chung, 2 số điện thoại, 3 email
 @property (nonatomic, copy) NSString *providerId;  // mã nhà cung cấp gọi (vd com.vng.zingalo), dùng để gọi lại qua app
 @property (nonatomic, assign) NSInteger count;     // số cuộc gộp
 @property (nonatomic, assign) double totalDuration;

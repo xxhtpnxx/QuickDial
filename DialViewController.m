@@ -190,6 +190,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *providerId;
 @property (nonatomic, copy) NSString *app;
+@property (nonatomic, copy) NSString *dialHandle;
+@property (nonatomic, assign) NSInteger handleType;
 @property (nonatomic, strong) UIButton *infoButton;
 @end
 
@@ -541,6 +543,8 @@ static UIColor *QDKindColor(QDCall *c) {
         chip.number = c.number;
         chip.providerId = c.providerId;
         chip.app = c.app;
+        chip.dialHandle = c.dialHandle;
+        chip.handleType = c.handleType;
         chip.name = c.name;
         chip.dot.backgroundColor = col;
         chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
@@ -560,7 +564,7 @@ static UIColor *QDKindColor(QDCall *c) {
     if (!chip.number.length) return;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:chip.number forKey:@"lastNumber"];
-    QDDialVia(chip.number, chip.providerId);
+    QDDialVia(chip.dialHandle ?: chip.number, chip.providerId, chip.handleType);
 }
 
 - (void)recentInfoTapped:(UIButton *)sender {
@@ -569,6 +573,8 @@ static UIColor *QDKindColor(QDCall *c) {
     CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:chip.number name:chip.name];
     d.providerId = chip.providerId;
     d.app = chip.app;
+    d.dialHandle = chip.dialHandle;
+    d.handleType = chip.handleType;
     __weak typeof(self) ws = self;
     d.onAddFavorite = ^(NSString *name, NSString *number) {
         [ws addFavoriteName:name number:number];

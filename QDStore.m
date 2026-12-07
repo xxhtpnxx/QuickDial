@@ -40,6 +40,28 @@ static NSString *columnString(sqlite3_stmt *st, int i) {
     return t ? [NSString stringWithUTF8String:(const char *)t] : nil;
 }
 
+// Giải mã danh sách người tham gia cuộc gọi (CHHandle) → mã gọi thật (vd mã Zalo dài "ZIDF…")
+static void decodeParticipant(NSData *data, NSString **value, NSInteger *type) {
+    if (!data.length) return;
+    dlopen("/System/Library/PrivateFrameworks/CallHistory.framework/CallHistory", RTLD_LAZY);
+    @try {
+        NSError *e = nil;
+        NSKeyedUnarchiver *ua = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:&e];
+        if (!ua) return;
+        ua.requiresSecureCoding = NO;
+        id obj = [ua decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+        [ua finishDecoding];
+        id h = nil;
+        if ([obj isKindOfClass:NSSet.class]) h = [(NSSet *)obj anyObject];
+        else if ([obj isKindOfClass:NSArray.class]) h = [(NSArray *)obj firstObject];
+        else h = obj;
+        id v = [h valueForKey:@"value"];
+        if ([v isKindOfClass:NSString.class] && [v length]) *value = v;
+        id t = [h valueForKey:@"type"];
+        if ([t respondsToSelector:@selector(integerValue)]) *type = [t integerValue];
+    } @catch (NSException *ex) {}
+}
+
 static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDate *to) {
     sqlite3 *db = NULL;
     if (sqlite3_open_v2(kDBPath.UTF8String, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
@@ -63,9 +85,16 @@ static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDa
         return nil;
     }
 
-    NSArray *want = @[@"ZADDRESS", @"ZDATE", @"ZDURATION", @"ZORIGINATED", @"ZANSWERED", @"ZSERVICE_PROVIDER", @"ZNAME"];
+    NSArray *want = @[@"ZADDRESS", @"ZDATE", @"ZDURATION", @"ZORIGINATED", @"ZANSWERED", @"ZSERVICE_PROVIDER", @"ZNAME", @"ZHANDLE_TYPE"];
     NSMutableArray *sel = [NSMutableArray array];
     for (NSString *c in want) [sel addObject:[cols containsObject:c] ? c : @"NULL"];
+    // Cột chứa người tham gia cuộc gọi (tên khác nhau theo bản iOS)
+    NSString *partCol = nil;
+    for (NSString *c in cols) {
+        NSString *u = c.uppercaseString;
+        if ([u containsString:@"PARTICIPANT"] && [u containsString:@"HANDLE"] && [u containsString:@"REMOTE"]) { partCol = c; break; }
+    }
+    [sel addObject:partCol ?: @"NULL"];
     NSString *where = (from && to) ? [NSString stringWithFormat:@" WHERE ZDATE >= %f AND ZDATE < %f",
                                       from.timeIntervalSinceReferenceDate, to.timeIntervalSinceReferenceDate] : @"";
     long limit = (from && to) ? 5000 : (long)QDSettingHistoryLimit();
@@ -86,6 +115,13 @@ static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDa
             c.providerId = columnString(st, 5);
             c.app = appNameForProvider(c.providerId);
             c.name = columnString(st, 6);
+            c.handleType = sqlite3_column_int(st, 7);   // 1 = mã chung (ID app), 2 = số điện thoại, 3 = email
+            if (c.app && sqlite3_column_type(st, 8) == SQLITE_BLOB) {
+                NSData *blob = [NSData dataWithBytes:sqlite3_column_blob(st, 8) length:sqlite3_column_bytes(st, 8)];
+                NSString *hv = nil; NSInteger ht = 0;
+                decodeParticipant(blob, &hv, &ht);
+                if (hv.length) { c.dialHandle = hv; if (ht > 0) c.handleType = ht; }
+            }
             c.kind = originated ? (answered ? QDCallOut : QDCallCancelled) : (answered ? QDCallIn : QDCallMissed);
             c.count = 1;
             [out addObject:c];
@@ -126,6 +162,17 @@ static NSArray<QDCall *> *loadFromFramework(void) {
             c.kind = (status & 8) ? QDCallMissed : (status & 16) ? QDCallCancelled : (status & 2) ? QDCallOut : QDCallIn;
             id sp = [r valueForKey:@"serviceProvider"];
             c.providerId = [sp isKindOfClass:NSString.class] ? sp : nil;
+            @try { c.handleType = [[r valueForKey:@"handleType"] integerValue]; } @catch (NSException *e) {}
+            @try {
+                id hs = [r valueForKey:@"remoteParticipantHandles"];
+                id h = [hs respondsToSelector:@selector(anyObject)] ? [hs anyObject] : nil;
+                id v = [h valueForKey:@"value"];
+                if ([v isKindOfClass:NSString.class] && [v length]) {
+                    c.dialHandle = v;
+                    NSInteger t = [[h valueForKey:@"type"] integerValue];
+                    if (t > 0) c.handleType = t;
+                }
+            } @catch (NSException *e) {}
             c.app = appNameForProvider(c.providerId);
             c.count = 1;
             if ([c.date isKindOfClass:NSDate.class]) [out addObject:c];
@@ -152,7 +199,7 @@ static NSArray<QDCall *> *QDGroupConsecutive(NSArray<QDCall *> *raw) {
         }
         QDCall *g = [QDCall new];
         g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.count = 1; g.totalDuration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.handleType = c.handleType; g.dialHandle = c.dialHandle; g.count = 1; g.totalDuration = c.duration;
         [grouped addObject:g];
     }
     return grouped;
@@ -167,7 +214,7 @@ static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
         if (g) { g.count += 1; g.totalDuration += c.duration; continue; }
         g = [QDCall new];
         g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.count = 1; g.totalDuration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.handleType = c.handleType; g.dialHandle = c.dialHandle; g.count = 1; g.totalDuration = c.duration;
         byNumber[c.number] = g;
         [merged addObject:g];
     }
