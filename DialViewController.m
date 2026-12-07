@@ -162,6 +162,61 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 
 @end
 
+#pragma mark - Ô số gần đây
+
+@interface QDRecentChip : UIControl
+@property (nonatomic, strong) UIView *dot;
+@property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, strong) UILabel *subLabel;
+@property (nonatomic, copy) NSString *number;
+@end
+
+@implementation QDRecentChip
+- (instancetype)init {
+    if ((self = [super init])) {
+        self.backgroundColor = [UIColor colorWithWhite:0.13 alpha:1];
+        self.layer.cornerRadius = 10;
+        _dot = [UIView new];
+        _dot.layer.cornerRadius = 3.5;
+        _nameLabel = [UILabel new];
+        _nameLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        _subLabel = [UILabel new];
+        _subLabel.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightRegular];
+        _subLabel.textColor = UIColor.secondaryLabelColor;
+        for (UIView *v in @[_dot, _nameLabel, _subLabel]) {
+            v.translatesAutoresizingMaskIntoConstraints = NO;
+            v.userInteractionEnabled = NO;
+            [self addSubview:v];
+        }
+        [NSLayoutConstraint activateConstraints:@[
+            [_dot.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
+            [_dot.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_dot.widthAnchor constraintEqualToConstant:7],
+            [_dot.heightAnchor constraintEqualToConstant:7],
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:7],
+            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-6],
+            [_nameLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:3],
+            [_subLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
+            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-6],
+            [_subLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:0],
+        ]];
+    }
+    return self;
+}
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    self.alpha = h ? 0.55 : 1;
+}
+@end
+
+static UIColor *QDKindColor(QDCall *c) {
+    switch (c.kind) {
+        case QDCallMissed: return UIColor.systemRedColor;
+        case QDCallIn:     return UIColor.systemGreenColor;
+        default:           return UIColor.systemBlueColor;   // gọi đi + không bắt máy
+    }
+}
+
 #pragma mark - Màn hình chính
 
 @interface DialViewController ()
@@ -173,6 +228,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) UIButton *suggestButton;
 @property (nonatomic, copy) NSString *suggestNumber;
 @property (nonatomic, assign) BOOL waitingClip;
+@property (nonatomic, strong) NSArray<QDRecentChip *> *recentChips;
+@property (nonatomic, strong) UIStackView *recentGrid;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -306,7 +363,38 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
         [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-36],
         [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
         [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
-        [display.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-36],
+        [display.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-28],
+    ]];
+
+    // 8 số gần đây: 2 cột × 4 hàng, mới nhất trước
+    NSMutableArray *chips = [NSMutableArray array];
+    NSMutableArray *gridRows = [NSMutableArray array];
+    for (int r = 0; r < 4; r++) {
+        NSMutableArray *rc = [NSMutableArray array];
+        for (int c = 0; c < 2; c++) {
+            QDRecentChip *chip = [QDRecentChip new];
+            [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
+            chip.hidden = YES;
+            [rc addObject:chip];
+            [chips addObject:chip];
+        }
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
+        row.distribution = UIStackViewDistributionFillEqually;
+        row.spacing = 6;
+        [row.heightAnchor constraintEqualToConstant:32].active = YES;
+        [gridRows addObject:row];
+    }
+    self.recentChips = chips;
+    self.recentGrid = [[UIStackView alloc] initWithArrangedSubviews:gridRows];
+    self.recentGrid.axis = UILayoutConstraintAxisVertical;
+    self.recentGrid.spacing = 4;
+    self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.recentGrid];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.recentGrid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
     ]];
 
     // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì) — đọc thẳng bộ nhớ tạm
@@ -366,9 +454,57 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     [self refresh];
 }
 
+- (void)refreshRecents {
+    NSMutableArray<QDCall *> *picked = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (QDCall *c in [QDStore shared].rawCalls) {
+        if (!c.number.length || [seen containsObject:c.number]) continue;
+        [seen addObject:c.number];
+        [picked addObject:c];
+        if (picked.count == 8) break;
+    }
+    static NSDateFormatter *today, *other;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        today = [NSDateFormatter new]; today.dateFormat = @"HH:mm";
+        other = [NSDateFormatter new]; other.dateFormat = @"dd/MM HH:mm";
+    });
+    for (NSUInteger i = 0; i < self.recentChips.count; i++) {
+        QDRecentChip *chip = self.recentChips[i];
+        if (i >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
+        QDCall *c = picked[i];
+        UIColor *col = QDKindColor(c);
+        chip.number = c.number;
+        chip.dot.backgroundColor = col;
+        chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
+        chip.nameLabel.textColor = col;
+        NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
+        NSString *carrier = QDCarrierFor(c.number);
+        chip.subLabel.text = carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when;
+        chip.hidden = NO;
+        chip.alpha = 1;
+        chip.userInteractionEnabled = YES;
+    }
+}
+
+- (void)recentChipTapped:(QDRecentChip *)chip {
+    if (!chip.number.length) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    [NSUserDefaults.standardUserDefaults setObject:chip.number forKey:@"lastNumber"];
+    QDDial(chip.number);
+}
+
+- (void)recentChipLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    QDRecentChip *chip = (QDRecentChip *)g.view;
+    if (!chip.number.length) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    QDPresentNumberMenu(self, chip.nameLabel.text, chip.number, chip);
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [[QDStore shared] reloadWithCompletion:^{ [self refresh]; }];
+    [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; }];
 }
 
 - (void)deleteTapped {
