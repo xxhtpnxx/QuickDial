@@ -223,26 +223,18 @@ static UIColor *keyHighlightColor(void) {
         [display.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-36],
     ]];
 
-    // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì)
-    if (@available(iOS 16.0, *)) {
-        self.pasteConfiguration = [[UIPasteConfiguration alloc] initWithAcceptableTypeIdentifiers:@[@"public.plain-text", @"public.utf8-plain-text", @"public.text"]];
-        UIPasteControlConfiguration *cfg = [UIPasteControlConfiguration new];
-        cfg.displayMode = UIPasteControlDisplayModeIconAndLabel;
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        cfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
-        cfg.baseForegroundColor = UIColor.whiteColor;
-        UIPasteControl *pc = [[UIPasteControl alloc] initWithConfiguration:cfg];
-        pc.target = self;
-        self.pasteView = pc;
-    } else {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        [b setTitle:@"  Dán số  " forState:UIControlStateNormal];
-        [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        b.backgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
-        b.layer.cornerRadius = 18;
-        [b addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
-        self.pasteView = b;
-    }
+    // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì) — đọc thẳng bộ nhớ tạm
+    UIButtonConfiguration *pcfg = [UIButtonConfiguration filledButtonConfiguration];
+    pcfg.title = @"Dán";
+    pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14]];
+    pcfg.imagePadding = 6;
+    pcfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    pcfg.baseForegroundColor = UIColor.whiteColor;
+    pcfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 16, 6, 16);
+    UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
+    [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
+    self.pasteView = pasteBtn;
     self.pasteView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.pasteView];
     [NSLayoutConstraint activateConstraints:@[
@@ -315,23 +307,32 @@ static UIColor *keyHighlightColor(void) {
     }
 }
 
+// Lấy số điện thoại đầu tiên trong một đoạn chữ bất kỳ
+static NSString *QDFirstPhoneIn(NSString *text) {
+    if (!text.length) return nil;
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"\\+?\\d[\\d \\-\\.\\(\\)\\u00a0]{4,}\\d" options:0 error:nil];
+    NSTextCheckingResult *m = [re firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
+    NSString *found = m ? [text substringWithRange:m.range] : text;
+    return QDCleanNumber(found);
+}
+
 - (void)pasteFromClipboard {
-    [self applyPasted:UIPasteboard.generalPasteboard.string];
-}
-
-- (BOOL)canPasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders {
-    return YES;
-}
-
-- (void)pasteItemProviders:(NSArray<NSItemProvider *> *)itemProviders {
-    for (NSItemProvider *p in itemProviders) {
-        if (![p canLoadObjectOfClass:NSString.class]) continue;
-        [p loadObjectOfClass:NSString.class completionHandler:^(id<NSItemProviderReading> obj, NSError *error) {
-            NSString *str = [(NSObject *)obj isKindOfClass:NSString.class] ? (NSString *)obj : nil;
-            dispatch_async(dispatch_get_main_queue(), ^{ [self applyPasted:str]; });
-        }];
+    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    NSString *s = nil;
+    if (pb.hasStrings) {
+        s = pb.string;
+        if (!s.length) for (NSString *x in pb.strings) if (x.length) { s = x; break; }
+    }
+    if (!s.length && pb.hasURLs) {
+        NSURL *u = pb.URL;
+        s = [(u.resourceSpecifier ?: u.absoluteString) stringByRemovingPercentEncoding];
+    }
+    NSString *num = QDFirstPhoneIn(s);
+    if (!num.length) {
+        QDFlash(self, @"Bộ nhớ tạm chưa có số điện thoại");
         return;
     }
+    [self applyPasted:num];
 }
 
 - (void)numberLongPress:(UILongPressGestureRecognizer *)g {
