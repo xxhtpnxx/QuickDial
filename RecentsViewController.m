@@ -225,7 +225,7 @@ static NSString *foldVN(NSString *s) {
     self.statsLabel = [UILabel new];
     self.statsLabel.font = [UIFont systemFontOfSize:12];
     self.statsLabel.textColor = UIColor.secondaryLabelColor;
-    self.statsLabel.numberOfLines = 2;
+    self.statsLabel.numberOfLines = 0;
     self.statsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *statsBar = [UIView new];
     statsBar.backgroundColor = UIColor.secondarySystemBackgroundColor;
