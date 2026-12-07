@@ -226,6 +226,7 @@ static NSString *foldVN(NSString *s) {
     self.statsLabel.font = [UIFont systemFontOfSize:12];
     self.statsLabel.textColor = UIColor.secondaryLabelColor;
     self.statsLabel.numberOfLines = 0;
+    self.statsLabel.textAlignment = NSTextAlignmentCenter;
     self.statsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *statsBar = [UIView new];
     statsBar.backgroundColor = UIColor.secondarySystemBackgroundColor;
@@ -369,7 +370,7 @@ static NSString *foldVN(NSString *s) {
     } else {
         self.table.backgroundView = nil;
     }
-    NSString *loaded = [NSString stringWithFormat:@"Đang hiển thị %lu cuộc gọi (tối đa %ld)",
+    NSString *loaded = [NSString stringWithFormat:@"Đang hiển thị: %lu / %ld",
                         (unsigned long)store.rawCalls.count, (long)QDSettingHistoryLimit()];
     self.statsLabel.text = loaded;   // đã bỏ thống kê phút gọi đi theo yêu cầu
 }
