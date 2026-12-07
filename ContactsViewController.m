@@ -280,6 +280,11 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
             QDDial(n);
         }]];
     }
+    for (NSString *n in c.numbers) {
+        if (QDNormalizeVN(n).length < 8) continue;
+        NSString *t = c.numbers.count > 1 ? [NSString stringWithFormat:@"Tìm trên Zalo: %@", QDFormatNumber(QDNormalizeVN(n))] : @"Tìm trên Zalo";
+        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(n); }]];
+    }
     if (c.numbers.count == 1) {
         NSString *n = c.numbers.firstObject;
         [a addAction:[UIAlertAction actionWithTitle:@"Chép vào bàn phím" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {

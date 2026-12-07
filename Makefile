@@ -5,9 +5,10 @@ THEOS_PACKAGE_SCHEME = rootless
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = QuickDial
-QuickDial_FILES = main.m AppDelegate.m DialViewController.m ContactsViewController.m PhoneUtils.m
-QuickDial_FRAMEWORKS = UIKit AudioToolbox Contacts
+QuickDial_FILES = main.m AppDelegate.m DialViewController.m RecentsViewController.m ContactsViewController.m PhoneUtils.m QDStore.m
+QuickDial_FRAMEWORKS = UIKit AudioToolbox Contacts ContactsUI UserNotifications
 QuickDial_CFLAGS = -fobjc-arc
+QuickDial_LIBRARIES = sqlite3
 QuickDial_CODESIGN_FLAGS = -Sentitlements.plist
 
 include $(THEOS_MAKE_PATH)/application.mk

@@ -83,3 +83,53 @@ void QDDial(NSString *number) {
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
+void QDOpenZalo(NSString *number) {
+    NSString *n = QDNormalizeVN(number);
+    if (n.length < 8) return;
+    NSURL *u = [NSURL URLWithString:[@"https://zalo.me/" stringByAppendingString:n]];
+    [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+}
+
+// Nhãn số do PhoneTurbo lưu trong defaults của app Điện thoại
+static NSDictionary *gLabels = nil;
+
+void QDReloadLabels(void) {
+    CFPreferencesAppSynchronize(CFSTR("com.apple.mobilephone"));
+    NSDictionary *d = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PTNumberLabels"), CFSTR("com.apple.mobilephone")));
+    gLabels = [d isKindOfClass:NSDictionary.class] ? d : @{};
+}
+
+NSString *QDLabelFor(NSString *number) {
+    if (!gLabels) QDReloadLabels();
+    NSString *l = gLabels[QDNormalizeVN(number)];
+    return ([l isKindOfClass:NSString.class] && l.length) ? l : nil;
+}
+
+NSString *QDDurationText(NSTimeInterval secs) {
+    long s = lround(secs);
+    if (s < 60) return [NSString stringWithFormat:@"%ld giây", s];
+    if (s < 3600) return (s % 60) ? [NSString stringWithFormat:@"%ld phút %02ld", s / 60, s % 60]
+                                  : [NSString stringWithFormat:@"%ld phút", s / 60];
+    return [NSString stringWithFormat:@"%ld giờ %02ld", s / 3600, (s % 3600) / 60];
+}
+
+void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *number, UIView *source) {
+    NSString *n = number;
+    NSMutableArray *info = [NSMutableArray arrayWithObject:QDFormatNumber(QDNormalizeVN(n))];
+    NSString *c = QDCarrierFor(n);
+    if (c) [info addObject:c];
+    NSString *tag = QDLabelFor(n);
+    if (tag) [info addObject:[@"#" stringByAppendingString:tag]];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:[info componentsJoinedByString:@" · "]
+                                                        preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"Gọi" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDDial(n); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(n); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        UIPasteboard.generalPasteboard.string = QDNormalizeVN(n);
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    UIView *sv = source ?: from.view;
+    a.popoverPresentationController.sourceView = sv;
+    a.popoverPresentationController.sourceRect = sv.bounds;
+    [from presentViewController:a animated:YES completion:nil];
+}

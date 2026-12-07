@@ -2,6 +2,7 @@
 
 #import "DialViewController.h"
 #import "PhoneUtils.h"
+#import "QDStore.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
 #import <objc/message.h>
@@ -86,6 +87,8 @@ static UIColor *keyHighlightColor(void) {
 @property (nonatomic, strong) UILabel *infoLabel;
 @property (nonatomic, strong) UIButton *deleteButton;
 @property (nonatomic, strong) UIView *pasteView;
+@property (nonatomic, strong) UIButton *suggestButton;
+@property (nonatomic, copy) NSString *suggestNumber;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -130,13 +133,21 @@ static UIColor *keyHighlightColor(void) {
     self.infoLabel.textColor = UIColor.secondaryLabelColor;
     self.infoLabel.textAlignment = NSTextAlignmentCenter;
 
-    UIStackView *display = [[UIStackView alloc] initWithArrangedSubviews:@[self.numberLabel, self.infoLabel]];
+    // Gợi ý số khớp từ danh bạ / lịch sử
+    self.suggestButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.suggestButton.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    self.suggestButton.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.suggestButton.tintColor = UIColor.systemGreenColor;
+    [self.suggestButton addTarget:self action:@selector(suggestTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *display = [[UIStackView alloc] initWithArrangedSubviews:@[self.numberLabel, self.infoLabel, self.suggestButton]];
     display.axis = UILayoutConstraintAxisVertical;
     display.spacing = 6;
     display.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:display];
     [self.numberLabel.heightAnchor constraintEqualToConstant:50].active = YES;
     [self.infoLabel.heightAnchor constraintEqualToConstant:22].active = YES;
+    [self.suggestButton.heightAnchor constraintEqualToConstant:26].active = YES;
 
     // Bàn phím
     NSArray *keys = @[@[@"1", @""], @[@"2", @"ABC"], @[@"3", @"DEF"],
@@ -270,6 +281,18 @@ static UIColor *keyHighlightColor(void) {
     }
 }
 
+- (void)suggestTapped {
+    if (!self.suggestNumber.length) return;
+    [self.number setString:self.suggestNumber];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self refresh];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [[QDStore shared] reloadWithCompletion:^{ [self refresh]; }];
+}
+
 - (void)deleteTapped {
     if (!self.number.length) return;
     [self.number deleteCharactersInRange:NSMakeRange(self.number.length - 1, 1)];
@@ -317,6 +340,12 @@ static UIColor *keyHighlightColor(void) {
     [a addAction:[UIAlertAction actionWithTitle:@"Dán số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         [self pasteFromClipboard];
     }]];
+    if (QDNormalizeVN(self.number).length >= 8) {
+        NSString *n = [self.number copy];
+        [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            QDOpenZalo(n);
+        }]];
+    }
     if (self.number.length) {
         [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
             UIPasteboard.generalPasteboard.string = self.number;
@@ -353,7 +382,21 @@ static UIColor *keyHighlightColor(void) {
     self.pasteView.hidden = !empty;
 
     NSString *carrier = QDCarrierFor(self.number);
-    self.infoLabel.text = carrier ?: @" ";
+    NSString *tag = QDLabelFor(self.number);
+    self.infoLabel.text = tag ? [NSString stringWithFormat:@"%@ · #%@", carrier ?: @"", tag] : (carrier ?: @" ");
+
+    NSArray *sug = [[QDStore shared] bestSuggestionForDigits:self.number];
+    self.suggestNumber = sug[1];
+    if (sug) {
+        NSString *t = [sug[0] length] ? [NSString stringWithFormat:@"%@ · %@", sug[0], QDFormatNumber(sug[1])] : QDFormatNumber(sug[1]);
+        [self.suggestButton setTitle:t forState:UIControlStateNormal];
+        self.suggestButton.alpha = 1;
+        self.suggestButton.userInteractionEnabled = YES;
+    } else {
+        [self.suggestButton setTitle:@" " forState:UIControlStateNormal];
+        self.suggestButton.alpha = 0;
+        self.suggestButton.userInteractionEnabled = NO;
+    }
 
     NSUInteger token = ++self.lookupToken;
     NSString *n = QDNormalizeVN(self.number);

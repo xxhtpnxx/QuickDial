@@ -1,0 +1,256 @@
+// Đọc lịch sử cuộc gọi của iOS + danh bạ để dùng cho tab Gần đây và gợi ý ở Bàn phím.
+
+#import "QDStore.h"
+#import "PhoneUtils.h"
+#import <Contacts/Contacts.h>
+#import <sqlite3.h>
+#import <dlfcn.h>
+#import <objc/runtime.h>
+
+@implementation QDCall
+@end
+
+static NSString *const kDBPath = @"/var/mobile/Library/CallHistoryDB/CallHistory.storedata";
+
+static NSString *appNameForProvider(NSString *p) {
+    if (![p isKindOfClass:NSString.class] || !p.length) return nil;
+    NSString *l = p.lowercaseString;
+    if ([l containsString:@"telephony"]) return nil;
+    if ([l containsString:@"facetime"]) return @"FaceTime";
+    if ([l containsString:@"zalo"]) return @"Zalo";
+    if ([l containsString:@"messenger"] || [l containsString:@"facebook"]) return @"Messenger";
+    if ([l containsString:@"whatsapp"]) return @"WhatsApp";
+    if ([l containsString:@"telegram"]) return @"Telegram";
+    if ([l containsString:@"viber"]) return @"Viber";
+    if ([l containsString:@"skype"]) return @"Skype";
+    return [p componentsSeparatedByString:@"."].lastObject;
+}
+
+static NSString *columnString(sqlite3_stmt *st, int i) {
+    int type = sqlite3_column_type(st, i);
+    if (type == SQLITE_NULL) return nil;
+    if (type == SQLITE_BLOB) {
+        const void *b = sqlite3_column_blob(st, i);
+        int len = sqlite3_column_bytes(st, i);
+        if (!b || len <= 0) return nil;
+        return [[NSString alloc] initWithBytes:b length:len encoding:NSUTF8StringEncoding];
+    }
+    const unsigned char *t = sqlite3_column_text(st, i);
+    return t ? [NSString stringWithUTF8String:(const char *)t] : nil;
+}
+
+static NSArray<QDCall *> *loadFromSQLite(NSString **err) {
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(kDBPath.UTF8String, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (err) *err = [NSString stringWithFormat:@"Không mở được lịch sử cuộc gọi (%s)", db ? sqlite3_errmsg(db) : "?"];
+        sqlite3_close(db);
+        return nil;
+    }
+
+    NSMutableSet *cols = [NSMutableSet set];
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, "PRAGMA table_info(ZCALLRECORD)", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *n = sqlite3_column_text(st, 1);
+            if (n) [cols addObject:[NSString stringWithUTF8String:(const char *)n]];
+        }
+    }
+    sqlite3_finalize(st);
+    if (![cols containsObject:@"ZADDRESS"] || ![cols containsObject:@"ZDATE"]) {
+        if (err) *err = @"Không đọc được bảng lịch sử cuộc gọi";
+        sqlite3_close(db);
+        return nil;
+    }
+
+    NSArray *want = @[@"ZADDRESS", @"ZDATE", @"ZDURATION", @"ZORIGINATED", @"ZANSWERED", @"ZSERVICE_PROVIDER", @"ZNAME"];
+    NSMutableArray *sel = [NSMutableArray array];
+    for (NSString *c in want) [sel addObject:[cols containsObject:c] ? c : @"NULL"];
+    NSString *sql = [NSString stringWithFormat:@"SELECT %@ FROM ZCALLRECORD ORDER BY ZDATE DESC LIMIT 3000",
+                     [sel componentsJoinedByString:@", "]];
+
+    NSMutableArray *out = [NSMutableArray array];
+    if (sqlite3_prepare_v2(db, sql.UTF8String, -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            QDCall *c = [QDCall new];
+            NSString *addr = columnString(st, 0) ?: @"";
+            NSString *norm = QDNormalizeVN(addr);
+            c.number = norm.length ? norm : addr;
+            c.date = [NSDate dateWithTimeIntervalSinceReferenceDate:sqlite3_column_double(st, 1)];
+            c.duration = sqlite3_column_double(st, 2);
+            BOOL originated = sqlite3_column_int(st, 3) != 0;
+            BOOL answered = sqlite3_column_int(st, 4) != 0 || c.duration > 0;
+            c.app = appNameForProvider(columnString(st, 5));
+            c.name = columnString(st, 6);
+            c.kind = originated ? (answered ? QDCallOut : QDCallCancelled) : (answered ? QDCallIn : QDCallMissed);
+            c.count = 1;
+            [out addObject:c];
+        }
+    } else if (err) {
+        *err = [NSString stringWithFormat:@"Không đọc được lịch sử cuộc gọi (%s)", sqlite3_errmsg(db)];
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return out;
+}
+
+// Cách dự phòng: framework CallHistory của Apple
+static NSArray<QDCall *> *loadFromFramework(void) {
+    dlopen("/System/Library/PrivateFrameworks/CallHistory.framework/CallHistory", RTLD_LAZY);
+    Class cls = objc_getClass("CHManager");
+    if (!cls) return nil;
+    NSArray *recent = nil;
+    @try {
+        id m = [cls new];
+        recent = [m valueForKey:@"recentCalls"];
+    } @catch (NSException *e) { return nil; }
+    if (![recent isKindOfClass:NSArray.class]) return nil;
+
+    NSMutableArray *out = [NSMutableArray array];
+    for (id r in recent) {
+        @try {
+            QDCall *c = [QDCall new];
+            NSString *addr = [r valueForKey:@"callerId"];
+            if (![addr isKindOfClass:NSString.class]) addr = @"";
+            NSString *norm = QDNormalizeVN(addr);
+            c.number = norm.length ? norm : addr;
+            c.date = [r valueForKey:@"date"];
+            c.duration = [[r valueForKey:@"duration"] doubleValue];
+            unsigned status = [[r valueForKey:@"callStatus"] unsignedIntValue];
+            c.kind = (status & 8) ? QDCallMissed : (status & 16) ? QDCallCancelled : (status & 2) ? QDCallOut : QDCallIn;
+            c.app = appNameForProvider([r valueForKey:@"serviceProvider"]);
+            c.count = 1;
+            if ([c.date isKindOfClass:NSDate.class]) [out addObject:c];
+        } @catch (NSException *e) {}
+    }
+    [out sortUsingComparator:^NSComparisonResult(QDCall *a, QDCall *b) { return [b.date compare:a.date]; }];
+    return out;
+}
+
+@interface QDStore ()
+@property (nonatomic, strong) NSArray<QDCall *> *calls;
+@property (nonatomic, copy) NSString *historyError;
+@property (nonatomic, copy) NSString *monthStats;
+@property (nonatomic, strong) NSDictionary<NSString *, NSString *> *contactNames;   // số → tên
+@property (nonatomic, strong) NSArray<NSArray<NSString *> *> *entries;              // [tên, số] để gợi ý
+@end
+
+@implementation QDStore
+
++ (instancetype)shared {
+    static QDStore *s;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ s = [QDStore new]; });
+    return s;
+}
+
+- (NSString *)nameForNumber:(NSString *)number {
+    return self.contactNames[QDNormalizeVN(number)];
+}
+
+- (void)reloadWithCompletion:(void (^)(void))done {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        QDReloadLabels();
+
+        // Danh bạ
+        NSMutableDictionary *names = [NSMutableDictionary dictionary];
+        NSMutableArray *entries = [NSMutableArray array];
+        if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusAuthorized) {
+            NSArray *keys = @[CNContactPhoneNumbersKey, [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName]];
+            CNContactFetchRequest *req = [[CNContactFetchRequest alloc] initWithKeysToFetch:keys];
+            [[CNContactStore new] enumerateContactsWithFetchRequest:req error:nil usingBlock:^(CNContact *c, BOOL *stop) {
+                NSString *name = [CNContactFormatter stringFromContact:c style:CNContactFormatterStyleFullName];
+                if (!name.length) return;
+                for (CNLabeledValue<CNPhoneNumber *> *lv in c.phoneNumbers) {
+                    NSString *n = QDNormalizeVN(lv.value.stringValue);
+                    if (n.length < 3) continue;
+                    if (!names[n]) { names[n] = name; [entries addObject:@[name, n]]; }
+                }
+            }];
+        }
+
+        // Lịch sử cuộc gọi
+        NSString *err = nil;
+        NSArray<QDCall *> *raw = loadFromSQLite(&err);
+        if (!raw.count) {
+            NSArray *fw = loadFromFramework();
+            if (fw.count) { raw = fw; err = nil; }
+        }
+        if (!raw) raw = @[];
+
+        for (QDCall *c in raw) {
+            NSString *n = names[c.number];
+            if (n) c.name = n;
+        }
+
+        // Gộp các cuộc liên tiếp cùng số, cùng loại, cùng ngày
+        NSCalendar *cal = NSCalendar.currentCalendar;
+        NSMutableArray<QDCall *> *grouped = [NSMutableArray array];
+        for (QDCall *c in raw) {
+            QDCall *last = grouped.lastObject;
+            if (last && [last.number isEqualToString:c.number] && last.kind == c.kind &&
+                ((last.app == nil && c.app == nil) || [last.app isEqualToString:c.app]) &&
+                [cal isDate:last.date inSameDayAsDate:c.date]) {
+                last.count += 1;
+                continue;
+            }
+            QDCall *g = [QDCall new];
+            g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
+            g.kind = c.kind; g.app = c.app; g.count = 1;
+            [grouped addObject:g];
+        }
+
+        // Số trong lịch sử cũng dùng để gợi ý
+        NSMutableSet *seen = [NSMutableSet setWithArray:names.allKeys];
+        for (QDCall *c in raw) {
+            if (c.number.length >= 8 && ![seen containsObject:c.number]) {
+                [seen addObject:c.number];
+                [entries addObject:@[c.name ?: @"", c.number]];
+            }
+        }
+
+        // Thống kê gọi đi tháng này theo nhà mạng (chỉ cuộc gọi điện thoại thường)
+        NSDate *monthStart = nil;
+        [cal rangeOfUnit:NSCalendarUnitMonth startDate:&monthStart interval:NULL forDate:NSDate.date];
+        NSMutableDictionary<NSString *, NSNumber *> *byCarrier = [NSMutableDictionary dictionary];
+        double total = 0;
+        for (QDCall *c in raw) {
+            if (c.kind != QDCallOut || c.app || [c.date compare:monthStart] == NSOrderedAscending) continue;
+            total += c.duration;
+            NSString *carrier = QDCarrierFor(c.number) ?: @"Khác";
+            byCarrier[carrier] = @(byCarrier[carrier].doubleValue + c.duration);
+        }
+        NSString *stats = nil;
+        if (raw.count) {
+            NSInteger month = [cal component:NSCalendarUnitMonth fromDate:NSDate.date];
+            NSMutableArray *parts = [NSMutableArray arrayWithObject:
+                [NSString stringWithFormat:@"Tháng %ld · gọi đi %@", (long)month, total > 0 ? QDDurationText(total) : @"0 phút"]];
+            NSArray *sorted = [byCarrier keysSortedByValueUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) { return [b compare:a]; }];
+            for (NSString *k in sorted) [parts addObject:[NSString stringWithFormat:@"%@ %@", k, QDDurationText(byCarrier[k].doubleValue)]];
+            stats = [parts componentsJoinedByString:@" · "];
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.contactNames = names;
+            self.entries = entries;
+            self.calls = grouped;
+            self.historyError = raw.count ? nil : (err ?: @"Chưa có cuộc gọi nào");
+            self.monthStats = stats;
+            if (done) done();
+        });
+    });
+}
+
+- (NSArray<NSString *> *)bestSuggestionForDigits:(NSString *)digits {
+    NSString *d = QDNormalizeVN(digits);
+    if (d.length < 3) return nil;
+    NSArray *best = nil;
+    for (NSArray *e in self.entries) {
+        NSString *n = e[1];
+        if ([n isEqualToString:d]) return nil;               // đã gõ đủ số
+        if ([n hasPrefix:d]) { best = e; if ([e[0] length]) break; }
+        else if (!best && d.length >= 4 && [n containsString:d]) best = e;
+    }
+    return best;
+}
+
+@end
