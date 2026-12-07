@@ -1,6 +1,7 @@
 #import "PhoneUtils.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
 #import <UserNotifications/UserNotifications.h>
 
 NSString *QDCleanNumber(NSString *s) {
@@ -220,4 +221,45 @@ void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void)) {
     if (current) [a addAction:[UIAlertAction actionWithTitle:@"Xoá nhãn" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { save(nil); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
     [from presentViewController:a animated:YES completion:nil];
+}
+
+// Gọi lại qua app (Zalo, Messenger...) giống app Điện thoại: nhờ TelephonyUtilities mở app với mã người gọi
+void QDDialVia(NSString *handle, NSString *providerId) {
+    if (!handle.length) return;
+    if (!providerId.length || [providerId.lowercaseString containsString:@"telephony"]) { QDDial(handle); return; }
+
+    dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
+    Class CC = objc_getClass("TUCallCenter"), DR = objc_getClass("TUDialRequest"), H = objc_getClass("TUHandle");
+    @try {
+        id center = ((id (*)(id, SEL))objc_msgSend)(CC, NSSelectorFromString(@"sharedInstance"));
+        id pm = [center valueForKey:@"providerManager"];
+        id provider = nil;
+        SEL byId = NSSelectorFromString(@"providerWithIdentifier:");
+        if ([pm respondsToSelector:byId]) provider = ((id (*)(id, SEL, id))objc_msgSend)(pm, byId, providerId);
+        if (!provider) {
+            id dict = [pm valueForKey:@"providersByIdentifier"];
+            if ([dict isKindOfClass:NSDictionary.class]) provider = dict[providerId];
+        }
+        if (provider && DR && H) {
+            id req = ((id (*)(id, SEL, id))objc_msgSend)([DR alloc], NSSelectorFromString(@"initWithProvider:"), provider);
+            id h = nil;
+            SEL hs = NSSelectorFromString(@"handleWithDestinationID:");
+            if ([H respondsToSelector:hs]) h = ((id (*)(id, SEL, id))objc_msgSend)(H, hs, handle);
+            if (h) [req setValue:h forKey:@"handle"];
+            SEL launch = NSSelectorFromString(@"launchAppForDialRequest:completion:");
+            if ([center respondsToSelector:launch]) {
+                void (^done)(id) = ^(id x) {};
+                ((void (*)(id, SEL, id, id))objc_msgSend)(center, launch, req, done);
+                return;
+            }
+            SEL dial = NSSelectorFromString(@"dialWithRequest:");
+            if ([center respondsToSelector:dial]) { ((id (*)(id, SEL, id))objc_msgSend)(center, dial, req); return; }
+        }
+    } @catch (NSException *e) {}
+
+    // Dự phòng: mở app gọi (người dùng tự bấm gọi trong app)
+    Class ws = objc_getClass("LSApplicationWorkspace");
+    id w = ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace"));
+    SEL openApp = NSSelectorFromString(@"openApplicationWithBundleID:");
+    if ([w respondsToSelector:openApp]) ((BOOL (*)(id, SEL, id))objc_msgSend)(w, openApp, providerId);
 }

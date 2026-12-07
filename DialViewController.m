@@ -188,6 +188,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) UILabel *subLabel;
 @property (nonatomic, copy) NSString *number;
 @property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSString *providerId;
+@property (nonatomic, copy) NSString *app;
 @property (nonatomic, strong) UIButton *infoButton;
 @end
 
@@ -537,12 +539,16 @@ static UIColor *QDKindColor(QDCall *c) {
         QDCall *c = picked[i];
         UIColor *col = QDKindColor(c);
         chip.number = c.number;
+        chip.providerId = c.providerId;
+        chip.app = c.app;
         chip.name = c.name;
         chip.dot.backgroundColor = col;
         chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
         chip.nameLabel.textColor = col;
         NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
-        NSString *carrier = QDCarrierFor(c.number);
+        BOOL appId = c.app && QDNormalizeVN(c.number).length < 8;
+        if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
+        NSString *carrier = c.app ?: QDCarrierFor(c.number);
         chip.subLabel.text = carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when;
         chip.hidden = NO;
         chip.alpha = 1;
@@ -554,13 +560,15 @@ static UIColor *QDKindColor(QDCall *c) {
     if (!chip.number.length) return;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:chip.number forKey:@"lastNumber"];
-    QDDial(chip.number);
+    QDDialVia(chip.number, chip.providerId);
 }
 
 - (void)recentInfoTapped:(UIButton *)sender {
     QDRecentChip *chip = (QDRecentChip *)sender.superview;
     if (![chip isKindOfClass:QDRecentChip.class] || !chip.number.length) return;
     CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:chip.number name:chip.name];
+    d.providerId = chip.providerId;
+    d.app = chip.app;
     __weak typeof(self) ws = self;
     d.onAddFavorite = ^(NSString *name, NSString *number) {
         [ws addFavoriteName:name number:number];

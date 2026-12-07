@@ -59,8 +59,13 @@ static const NSInteger kSecInfo = 1;
 }
 
 - (NSString *)zaloLink { return [@"zalo.me/" stringByAppendingString:QDNormalizeVN(self.number)]; }
-- (BOOL)isPhone { return QDNormalizeVN(self.number).length >= 8; }
-- (NSString *)displayName { return self.name.length ? self.name : (self.number.length ? QDFormatNumber(self.number) : @"Số ẩn"); }
+- (BOOL)isAppId { return self.app.length && QDNormalizeVN(self.number).length < 8; }   // mã Zalo…, không phải số điện thoại
+- (BOOL)isPhone { return ![self isAppId] && QDNormalizeVN(self.number).length >= 8; }
+- (NSString *)displayName {
+    if (self.name.length) return self.name;
+    if ([self isAppId]) return [NSString stringWithFormat:@"Người dùng %@", self.app];
+    return self.number.length ? QDFormatNumber(self.number) : @"Số ẩn";
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -70,6 +75,12 @@ static const NSInteger kSecInfo = 1;
     NSMutableArray *h = [NSMutableArray array];
     for (QDCall *c in [QDStore shared].rawCalls) if ([c.number isEqualToString:self.number]) [h addObject:c];
     self.history = h;
+    // Lấy nhà cung cấp gọi (Zalo…) từ lịch sử nếu chưa có
+    if (!self.providerId.length || !self.app.length) {
+        for (QDCall *c in h) {
+            if (c.app.length) { if (!self.providerId.length) self.providerId = c.providerId; if (!self.app.length) self.app = c.app; break; }
+        }
+    }
 
     [self buildRows];
 
@@ -82,7 +93,7 @@ static const NSInteger kSecInfo = 1;
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
     [rows addObject:@(QDRowCopy)];
     // Số chưa có trong danh bạ → cho thêm vào danh bạ
-    if (self.number.length) {
+    if (self.number.length && ![self isAppId]) {
         BOOL saved = [[QDStore shared] nameForNumber:self.number] != nil;
         [rows addObject:saved ? @(QDRowEditContact) : @(QDRowAddContact)];
         self.navigationItem.rightBarButtonItem = saved
@@ -157,7 +168,8 @@ static const NSInteger kSecInfo = 1;
 
 - (void)updateSubLabel {
     NSMutableArray *parts = [NSMutableArray array];
-    if (self.name.length && self.number.length) [parts addObject:QDFormatNumber(self.number)];
+    if ([self isAppId]) [parts addObject:[NSString stringWithFormat:@"Gọi qua %@", self.app]];
+    else if (self.name.length && self.number.length) [parts addObject:QDFormatNumber(self.number)];
     NSString *c = QDCarrierFor(self.number);
     if (c) [parts addObject:c];
     NSString *tag = QDLabelFor(self.number);
@@ -253,7 +265,7 @@ static const NSInteger kSecInfo = 1;
 - (void)doCall {
     if (!self.number.length) return;
     [NSUserDefaults.standardUserDefaults setObject:self.number forKey:@"lastNumber"];
-    QDDial(self.number);
+    QDDialVia(self.number, self.providerId);
 }
 - (void)doZalo { QDOpenZalo(self.number); }
 - (void)doCopy {
@@ -303,7 +315,7 @@ static const NSInteger kSecInfo = 1;
     cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:
-            cell.textLabel.text = @"Số điện thoại";
+            cell.textLabel.text = [self isAppId] ? [NSString stringWithFormat:@"Mã %@", self.app] : @"Số điện thoại";
             cell.detailTextLabel.text = self.number.length ? QDFormatNumber(QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number) : @"Số ẩn";
             cell.detailTextLabel.textColor = UIColor.systemGreenColor;
             break;

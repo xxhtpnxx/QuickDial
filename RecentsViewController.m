@@ -565,6 +565,7 @@ static NSString *QDDayKey(NSDateComponents *c) {
 
 - (NSString *)displayNameFor:(QDCall *)c {
     if (c.name.length) return c.name;
+    if (c.app && QDNormalizeVN(c.number).length < 8) return [NSString stringWithFormat:@"Người dùng %@", c.app];
     return c.number.length ? QDFormatNumber(c.number) : @"Số ẩn";
 }
 
@@ -584,8 +585,9 @@ static NSString *QDDayKey(NSDateComponents *c) {
     cell.title.textColor = colorForCall(c);   // tên/số cùng màu với chấm
 
     NSMutableArray *parts = [NSMutableArray array];
-    if (c.name.length) [parts addObject:QDFormatNumber(c.number)];
-    NSString *carrier = QDCarrierFor(c.number);
+    BOOL appId = c.app && QDNormalizeVN(c.number).length < 8;   // mã người dùng Zalo… không phải số điện thoại
+    if (c.name.length && !appId) [parts addObject:QDFormatNumber(c.number)];
+    NSString *carrier = appId ? nil : QDCarrierFor(c.number);
     if (carrier) [parts addObject:carrier];
     NSString *tag = QDLabelFor(c.number);
     if (tag) [parts addObject:[@"#" stringByAppendingString:tag]];
@@ -594,7 +596,7 @@ static NSString *QDDayKey(NSDateComponents *c) {
     NSMutableAttributedString *sub = [[NSMutableAttributedString alloc] initWithString:subText attributes:@{
         NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
     }];
-    if (c.name.length && c.number.length) {
+    if (c.name.length && c.number.length && !appId) {
         [sub addAttribute:NSForegroundColorAttributeName value:[colorForCall(c) colorWithAlphaComponent:0.85]
                     range:NSMakeRange(0, QDFormatNumber(c.number).length)];
     }
@@ -629,12 +631,14 @@ static NSString *QDDayKey(NSDateComponents *c) {
     QDCall *c = [self callAt:ip];
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:c.number forKey:@"lastNumber"];
-    QDDial(c.number);
+    QDDialVia(c.number, c.providerId);
 }
 
 - (void)tableView:(UITableView *)tv accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)ip {
     QDCall *c = [self callAt:ip];
     CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:c.number name:c.name];
+    d.providerId = c.providerId;
+    d.app = c.app;
     __weak typeof(self) ws = self;
     d.onAddFavorite = ^(NSString *name, NSString *number) {
         [ws addFavoriteName:name number:number atSlot:-1];
@@ -665,7 +669,7 @@ static NSString *QDDayKey(NSDateComponents *c) {
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tv contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)ip point:(CGPoint)point {
     QDCall *c = [self callAt:ip];
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray *s) {
-        UIAction *call = [UIAction actionWithTitle:@"Gọi" image:[UIImage systemImageNamed:@"phone"] identifier:nil handler:^(UIAction *a) { QDDial(c.number); }];
+        UIAction *call = [UIAction actionWithTitle:@"Gọi" image:[UIImage systemImageNamed:@"phone"] identifier:nil handler:^(UIAction *a) { QDDialVia(c.number, c.providerId); }];
         UIAction *zalo = [UIAction actionWithTitle:@"Tìm trên Zalo" image:[UIImage systemImageNamed:@"bubble.left"] identifier:nil handler:^(UIAction *a) { QDOpenZalo(c.number); }];
         UIAction *copy = [UIAction actionWithTitle:@"Sao chép số" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a) {
             UIPasteboard.generalPasteboard.string = c.number;

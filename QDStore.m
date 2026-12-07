@@ -18,7 +18,7 @@ static NSString *appNameForProvider(NSString *p) {
     NSString *l = p.lowercaseString;
     if ([l containsString:@"telephony"]) return nil;
     if ([l containsString:@"facetime"]) return @"FaceTime";
-    if ([l containsString:@"zalo"]) return @"Zalo";
+    if ([l containsString:@"zalo"] || [l containsString:@"zingalo"] || [l containsString:@"vng"]) return @"Zalo";
     if ([l containsString:@"messenger"] || [l containsString:@"facebook"]) return @"Messenger";
     if ([l containsString:@"whatsapp"]) return @"WhatsApp";
     if ([l containsString:@"telegram"]) return @"Telegram";
@@ -83,7 +83,8 @@ static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDa
             c.duration = sqlite3_column_double(st, 2);
             BOOL originated = sqlite3_column_int(st, 3) != 0;
             BOOL answered = sqlite3_column_int(st, 4) != 0 || c.duration > 0;
-            c.app = appNameForProvider(columnString(st, 5));
+            c.providerId = columnString(st, 5);
+            c.app = appNameForProvider(c.providerId);
             c.name = columnString(st, 6);
             c.kind = originated ? (answered ? QDCallOut : QDCallCancelled) : (answered ? QDCallIn : QDCallMissed);
             c.count = 1;
@@ -123,7 +124,9 @@ static NSArray<QDCall *> *loadFromFramework(void) {
             c.duration = [[r valueForKey:@"duration"] doubleValue];
             unsigned status = [[r valueForKey:@"callStatus"] unsignedIntValue];
             c.kind = (status & 8) ? QDCallMissed : (status & 16) ? QDCallCancelled : (status & 2) ? QDCallOut : QDCallIn;
-            c.app = appNameForProvider([r valueForKey:@"serviceProvider"]);
+            id sp = [r valueForKey:@"serviceProvider"];
+            c.providerId = [sp isKindOfClass:NSString.class] ? sp : nil;
+            c.app = appNameForProvider(c.providerId);
             c.count = 1;
             if ([c.date isKindOfClass:NSDate.class]) [out addObject:c];
         } @catch (NSException *e) {}
@@ -149,7 +152,7 @@ static NSArray<QDCall *> *QDGroupConsecutive(NSArray<QDCall *> *raw) {
         }
         QDCall *g = [QDCall new];
         g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-        g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.count = 1; g.totalDuration = c.duration;
         [grouped addObject:g];
     }
     return grouped;
@@ -164,7 +167,7 @@ static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
         if (g) { g.count += 1; g.totalDuration += c.duration; continue; }
         g = [QDCall new];
         g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-        g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.providerId = c.providerId; g.count = 1; g.totalDuration = c.duration;
         byNumber[c.number] = g;
         [merged addObject:g];
     }
@@ -263,6 +266,7 @@ static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
         }
 
         // Thống kê gọi đi tháng này theo nhà mạng (chỉ cuộc gọi điện thoại thường)
+        NSCalendar *cal = NSCalendar.currentCalendar;
         NSDate *monthStart = nil;
         [cal rangeOfUnit:NSCalendarUnitMonth startDate:&monthStart interval:NULL forDate:NSDate.date];
         NSMutableDictionary<NSString *, NSNumber *> *byCarrier = [NSMutableDictionary dictionary];
