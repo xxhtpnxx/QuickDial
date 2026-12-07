@@ -1,0 +1,149 @@
+// Tab Cài đặt: bộ phím, âm/rung, cỡ phím, cỡ chữ.
+
+#import "SettingsViewController.h"
+#import "QDSettings.h"
+
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecReset, QDSecCount };
+
+@interface SettingsViewController ()
+@property (nonatomic, strong) NSArray<NSString *> *themeNames;
+@end
+
+@implementation SettingsViewController
+
+- (instancetype)init {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        self.title = @"Cài đặt";
+        self.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"Cài đặt"
+                                                        image:[UIImage systemImageNamed:@"gearshape"]
+                                                selectedImage:[UIImage systemImageNamed:@"gearshape.fill"]];
+        _themeNames = @[@"Ảnh phím (bộ bạn gửi)", @"Xanh ngọc (vẽ)", @"Cổ điển iOS (xám)"];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return QDSecCount; }
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    switch (s) {
+        case QDSecTheme: return self.themeNames.count;
+        case QDSecKeys:  return 3;
+        case QDSecFonts: return 2;
+        default:         return 1;
+    }
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
+    switch (s) {
+        case QDSecTheme: return @"Bộ phím";
+        case QDSecKeys:  return @"Bàn phím";
+        case QDSecFonts: return @"Cỡ chữ";
+        default:         return nil;
+    }
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy 8 số gần đây lên sát mép trên.";
+    if (s == QDSecReset) {
+        NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        return [NSString stringWithFormat:@"Gọi nhanh %@", v ?: @""];
+    }
+    return nil;
+}
+
+- (UITableViewCell *)sliderCell:(NSString *)title key:(NSString *)key value:(CGFloat)value min:(CGFloat)min max:(CGFloat)max {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    UILabel *t = [UILabel new];
+    t.text = title;
+    UILabel *v = [UILabel new];
+    v.text = [NSString stringWithFormat:@"%.0f", value];
+    v.textColor = UIColor.secondaryLabelColor;
+    v.font = [UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightRegular];
+    UISlider *sl = [UISlider new];
+    sl.minimumValue = min;
+    sl.maximumValue = max;
+    sl.value = value;
+    sl.minimumTrackTintColor = UIColor.systemGreenColor;
+    sl.accessibilityIdentifier = key;
+    __weak UILabel *wv = v;
+    [sl addAction:[UIAction actionWithHandler:^(UIAction *a) {
+        UISlider *s = (UISlider *)a.sender;
+        CGFloat x = round(s.value);
+        wv.text = [NSString stringWithFormat:@"%.0f", x];
+        if ([[NSUserDefaults.standardUserDefaults objectForKey:key] doubleValue] != x || ![NSUserDefaults.standardUserDefaults objectForKey:key])
+            QDSettingSet(key, @(x));
+    }] forControlEvents:UIControlEventValueChanged];
+
+    for (UIView *x in @[t, v, sl]) { x.translatesAutoresizingMaskIntoConstraints = NO; [cell.contentView addSubview:x]; }
+    UILayoutGuide *m = cell.contentView.layoutMarginsGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [t.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
+        [t.topAnchor constraintEqualToAnchor:m.topAnchor],
+        [v.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
+        [v.firstBaselineAnchor constraintEqualToAnchor:t.firstBaselineAnchor],
+        [sl.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
+        [sl.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
+        [sl.topAnchor constraintEqualToAnchor:t.bottomAnchor constant:8],
+        [sl.bottomAnchor constraintEqualToAnchor:m.bottomAnchor],
+    ]];
+    return cell;
+}
+
+- (UITableViewCell *)switchCell:(NSString *)title key:(NSString *)key on:(BOOL)on {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = title;
+    UISwitch *sw = [UISwitch new];
+    sw.on = on;
+    sw.onTintColor = UIColor.systemGreenColor;
+    [sw addAction:[UIAction actionWithHandler:^(UIAction *a) {
+        QDSettingSet(key, @(((UISwitch *)a.sender).on));
+    }] forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = sw;
+    return cell;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    switch (ip.section) {
+        case QDSecTheme: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.textLabel.text = self.themeNames[ip.row];
+            cell.accessoryType = (ip.row == QDSettingKeyTheme()) ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+            cell.tintColor = UIColor.systemGreenColor;
+            return cell;
+        }
+        case QDSecKeys:
+            if (ip.row == 0) return [self sliderCell:@"Cỡ phím" key:@"set.keySize" value:QDSettingKeySize() min:60 max:86];
+            if (ip.row == 1) return [self switchCell:@"Âm khi bấm phím" key:@"set.keySound" on:QDSettingKeySound()];
+            return [self switchCell:@"Rung khi bấm phím" key:@"set.keyHaptic" on:QDSettingKeyHaptic()];
+        case QDSecFonts:
+            if (ip.row == 0) return [self sliderCell:@"Tab Gần đây" key:@"set.recentsFont" value:QDSettingRecentsFont() min:13 max:22];
+            return [self sliderCell:@"8 số gần đây (bàn phím)" key:@"set.chipFont" value:QDSettingChipFont() min:10 max:16];
+        default: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.textLabel.text = @"Đặt lại mặc định";
+            cell.textLabel.textColor = UIColor.systemRedColor;
+            cell.textLabel.textAlignment = NSTextAlignmentCenter;
+            return cell;
+        }
+    }
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == QDSecTheme) {
+        QDSettingSet(@"set.keyTheme", @(ip.row));
+        [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecReset) {
+        QDSettingsReset();
+        [tv reloadData];
+    }
+}
+
+@end

@@ -1,0 +1,18 @@
+#import <UIKit/UIKit.h>
+
+extern NSString *const QDSettingsChangedNotification;
+
+typedef NS_ENUM(NSInteger, QDKeyTheme) {
+    QDKeyThemeImage = 0,    // bộ ảnh phím của người dùng
+    QDKeyThemeCyan = 1,     // xanh ngọc vẽ bằng code
+    QDKeyThemeClassic = 2,  // xám kiểu iOS
+};
+
+QDKeyTheme QDSettingKeyTheme(void);
+BOOL QDSettingKeySound(void);
+BOOL QDSettingKeyHaptic(void);
+CGFloat QDSettingKeySize(void);          // 60–86, mặc định 78
+CGFloat QDSettingRecentsFont(void);      // 13–22, mặc định 17
+CGFloat QDSettingChipFont(void);         // 10–16, mặc định 13
+void QDSettingSet(NSString *key, id value);
+void QDSettingsReset(void);

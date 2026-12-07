@@ -1,0 +1,27 @@
+#import "QDSettings.h"
+
+NSString *const QDSettingsChangedNotification = @"QDSettingsChanged";
+
+static id get(NSString *k) { return [NSUserDefaults.standardUserDefaults objectForKey:k]; }
+static CGFloat clampF(id v, CGFloat def, CGFloat lo, CGFloat hi) {
+    CGFloat x = v ? [v doubleValue] : def;
+    return MAX(lo, MIN(hi, x));
+}
+
+QDKeyTheme QDSettingKeyTheme(void) { id v = get(@"set.keyTheme"); return v ? (QDKeyTheme)[v integerValue] : QDKeyThemeImage; }
+BOOL QDSettingKeySound(void)       { id v = get(@"set.keySound"); return v ? [v boolValue] : YES; }
+BOOL QDSettingKeyHaptic(void)      { id v = get(@"set.keyHaptic"); return v ? [v boolValue] : YES; }
+CGFloat QDSettingKeySize(void)     { return round(clampF(get(@"set.keySize"), 78, 60, 86)); }
+CGFloat QDSettingRecentsFont(void) { return round(clampF(get(@"set.recentsFont"), 17, 13, 22)); }
+CGFloat QDSettingChipFont(void)    { return round(clampF(get(@"set.chipFont"), 13, 10, 16)); }
+
+void QDSettingSet(NSString *key, id value) {
+    [NSUserDefaults.standardUserDefaults setObject:value forKey:key];
+    [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:key];
+}
+
+void QDSettingsReset(void) {
+    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont"])
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:k];
+    [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
+}

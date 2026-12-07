@@ -2,6 +2,7 @@
 
 #import "DialViewController.h"
 #import "PhoneUtils.h"
+#import "QDSettings.h"
 #import "QDStore.h"
 #import "CallDetailViewController.h"
 #import <AudioToolbox/AudioToolbox.h>
@@ -10,7 +11,7 @@
 #import <objc/runtime.h>
 
 static NSString *const kLastNumberKey = @"lastNumber";
-static const CGFloat kKey = 78;
+#define kKey (QDSettingKeySize())   // cỡ phím chỉnh trong Cài đặt
 
 #pragma mark - Nút phím
 
@@ -71,10 +72,13 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     b.layer.shadowRadius = 3;
     b.layer.shadowOffset = CGSizeMake(0, 2);
 
-    // Nếu có ảnh phím trong Keys/ thì dùng ảnh (giống hệt bộ phím mẫu)
+    QDKeyTheme theme = QDSettingKeyTheme();
+    CGFloat scale = kKey / 78.0;
+
+    // Bộ "Ảnh phím": dùng ảnh trong Keys/ (giống hệt bộ phím mẫu)
     NSString *imgName = [digit isEqualToString:@"*"] ? @"star" : [digit isEqualToString:@"#"] ? @"hash" : digit;
     NSString *imgPath = [NSBundle.mainBundle pathForResource:[@"key-" stringByAppendingString:imgName] ofType:@"png" inDirectory:@"Keys"];
-    UIImage *img = imgPath ? [UIImage imageWithContentsOfFile:imgPath] : nil;
+    UIImage *img = (theme == QDKeyThemeImage && imgPath) ? [UIImage imageWithContentsOfFile:imgPath] : nil;
     if (img) {
         for (CALayer *x in @[b.ring, b.inner, b.innerEdge, b.shade]) x.hidden = YES;
         b.layer.shadowOpacity = 0;
@@ -93,17 +97,30 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
         return b;
     }
 
-    UIColor *red = rgb(0.86, 0.07, 0.12);
+    BOOL classic = (theme == QDKeyThemeClassic);
+    if (classic) {
+        // Cổ điển iOS: phím xám phẳng, chữ trắng
+        UIColor *g = [UIColor colorWithWhite:0.2 alpha:1];
+        b.ring.colors = @[(id)g.CGColor, (id)g.CGColor];
+        b.inner.colors = @[(id)g.CGColor, (id)g.CGColor];
+        b.innerEdge.hidden = YES;
+        b.layer.shadowOpacity = 0;
+    }
+    UIColor *red = classic ? UIColor.whiteColor : rgb(0.86, 0.07, 0.12);
 
     // Số đỏ đậm, viền trắng, có bóng
     UILabel *d = [UILabel new];
-    CGFloat size = [digit isEqualToString:@"*"] ? 46 : 40;
-    d.attributedText = [[NSAttributedString alloc] initWithString:digit attributes:@{
+    CGFloat size = ([digit isEqualToString:@"*"] ? 46 : 40) * scale;
+    d.attributedText = [[NSAttributedString alloc] initWithString:digit attributes:classic ? @{
+        NSFontAttributeName: [UIFont systemFontOfSize:size * 0.92 weight:UIFontWeightRegular],
+        NSForegroundColorAttributeName: red,
+    } : @{
         NSFontAttributeName: roundedFont(size, UIFontWeightHeavy),
         NSForegroundColorAttributeName: red,
         NSStrokeColorAttributeName: UIColor.whiteColor,
         NSStrokeWidthAttributeName: @(-4),
     }];
+    if (classic) d.layer.shadowOpacity = 0;
     d.textAlignment = NSTextAlignmentCenter;
     d.layer.shadowColor = UIColor.blackColor.CGColor;
     d.layer.shadowOpacity = 0.4;
@@ -112,7 +129,7 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 
     UILabel *l = [UILabel new];
     l.attributedText = [[NSAttributedString alloc] initWithString:letters ?: @" " attributes:@{
-        NSFontAttributeName: roundedFont(11, UIFontWeightHeavy),
+        NSFontAttributeName: classic ? [UIFont systemFontOfSize:10 * scale weight:UIFontWeightBold] : roundedFont(11 * scale, UIFontWeightHeavy),
         NSKernAttributeName: @2,
         NSForegroundColorAttributeName: red,
     }];
@@ -243,6 +260,9 @@ static UIColor *QDKindColor(QDCall *c) {
 @property (nonatomic, assign) BOOL waitingClip;
 @property (nonatomic, strong) NSArray<QDRecentChip *> *recentChips;
 @property (nonatomic, strong) UIStackView *recentGrid;
+@property (nonatomic, strong) UIStackView *displayStack;
+@property (nonatomic, strong) UIStackView *padStack;
+@property (nonatomic, strong) NSMutableArray<NSLayoutConstraint *> *chipRowHeights;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -299,10 +319,117 @@ static UIColor *QDKindColor(QDCall *c) {
     display.spacing = 6;
     display.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:display];
+    self.displayStack = display;
     [self.numberLabel.heightAnchor constraintEqualToConstant:50].active = YES;
     [self.infoLabel.heightAnchor constraintEqualToConstant:22].active = YES;
     [self.suggestButton.heightAnchor constraintEqualToConstant:26].active = YES;
 
+    [self buildPad];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
+        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
+    ]];
+
+    // 8 số gần đây: 2 cột × 4 hàng, mới nhất trước
+    NSMutableArray *chips = [NSMutableArray array];
+    NSMutableArray *gridRows = [NSMutableArray array];
+    for (int r = 0; r < 4; r++) {
+        NSMutableArray *rc = [NSMutableArray array];
+        for (int c = 0; c < 2; c++) {
+            QDRecentChip *chip = [QDRecentChip new];
+            [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
+            chip.hidden = YES;
+            [chip.infoButton addTarget:self action:@selector(recentInfoTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [rc addObject:chip];
+            [chips addObject:chip];
+        }
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
+        row.distribution = UIStackViewDistributionFillEqually;
+        row.spacing = 6;
+        NSLayoutConstraint *rh = [row.heightAnchor constraintEqualToConstant:32];
+        rh.active = YES;
+        if (!self.chipRowHeights) self.chipRowHeights = [NSMutableArray array];
+        [self.chipRowHeights addObject:rh];
+        [gridRows addObject:row];
+    }
+    self.recentChips = chips;
+    self.recentGrid = [[UIStackView alloc] initWithArrangedSubviews:gridRows];
+    self.recentGrid.axis = UILayoutConstraintAxisVertical;
+    self.recentGrid.spacing = 4;
+    self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.recentGrid];
+    [NSLayoutConstraint activateConstraints:@[
+        // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-10],
+        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:4],
+        [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    ]];
+
+    // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì) — đọc thẳng bộ nhớ tạm
+    UIButtonConfiguration *pcfg = [UIButtonConfiguration filledButtonConfiguration];
+    pcfg.title = @"Dán";
+    pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14]];
+    pcfg.imagePadding = 6;
+    pcfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
+    pcfg.baseForegroundColor = UIColor.whiteColor;
+    pcfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 16, 6, 16);
+    UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
+    [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
+    self.pasteView = pasteBtn;
+    self.pasteView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.pasteView];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
+        [self.pasteView.centerYAnchor constraintEqualToAnchor:self.numberLabel.centerYAnchor],
+        [self.pasteView.heightAnchor constraintEqualToConstant:36],
+        [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:96],
+    ]];
+
+    [self refresh];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
+                                               name:QDSettingsChangedNotification object:nil];
+
+    if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
+        [self.store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError *e) {}];
+    }
+}
+
+#pragma mark - Nhập số
+
+- (void)keyDown:(QDKeyButton *)b {
+    if (self.number.length >= 32) return;
+    [self.number appendString:b.key];
+
+    NSDictionary *tones = @{@"*": @1210, @"#": @1211};
+    SystemSoundID tone = tones[b.key] ? [tones[b.key] unsignedIntValue] : 1200 + (SystemSoundID)[b.key intValue];
+    if (QDSettingKeySound()) AudioServicesPlaySystemSound(tone);
+    if (QDSettingKeyHaptic()) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self refresh];
+}
+
+- (void)zeroLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    if ([self.number hasSuffix:@"0"]) {
+        [self.number replaceCharactersInRange:NSMakeRange(self.number.length - 1, 1) withString:@"+"];
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+        [self refresh];
+    }
+}
+
+- (void)suggestTapped {
+    if (!self.suggestNumber.length) return;
+    [self.number setString:self.suggestNumber];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    [self refresh];
+}
+
+- (void)buildPad {
+    [self.padStack removeFromSuperview];
     // Bàn phím
     NSArray *keys = @[@[@"1", @""], @[@"2", @"ABC"], @[@"3", @"DEF"],
                       @[@"4", @"GHI"], @[@"5", @"JKL"], @[@"6", @"MNO"],
@@ -369,105 +496,20 @@ static UIColor *QDKindColor(QDCall *c) {
     pad.alignment = UIStackViewAlignmentCenter;
     pad.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:pad];
+    self.padStack = pad;
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-36],
-        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
-        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
-        [display.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-28],
+        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-28],
     ]];
-
-    // 8 số gần đây: 2 cột × 4 hàng, mới nhất trước
-    NSMutableArray *chips = [NSMutableArray array];
-    NSMutableArray *gridRows = [NSMutableArray array];
-    for (int r = 0; r < 4; r++) {
-        NSMutableArray *rc = [NSMutableArray array];
-        for (int c = 0; c < 2; c++) {
-            QDRecentChip *chip = [QDRecentChip new];
-            [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
-            [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
-            chip.hidden = YES;
-            [chip.infoButton addTarget:self action:@selector(recentInfoTapped:) forControlEvents:UIControlEventTouchUpInside];
-            [rc addObject:chip];
-            [chips addObject:chip];
-        }
-        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
-        row.distribution = UIStackViewDistributionFillEqually;
-        row.spacing = 6;
-        [row.heightAnchor constraintEqualToConstant:32].active = YES;
-        [gridRows addObject:row];
-    }
-    self.recentChips = chips;
-    self.recentGrid = [[UIStackView alloc] initWithArrangedSubviews:gridRows];
-    self.recentGrid.axis = UILayoutConstraintAxisVertical;
-    self.recentGrid.spacing = 4;
-    self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.recentGrid];
-    [NSLayoutConstraint activateConstraints:@[
-        // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
-        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-10],
-        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:4],
-        [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-        [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
-    ]];
-
-    // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì) — đọc thẳng bộ nhớ tạm
-    UIButtonConfiguration *pcfg = [UIButtonConfiguration filledButtonConfiguration];
-    pcfg.title = @"Dán";
-    pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14]];
-    pcfg.imagePadding = 6;
-    pcfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
-    pcfg.baseForegroundColor = UIColor.whiteColor;
-    pcfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 16, 6, 16);
-    UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
-    [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
-    self.pasteView = pasteBtn;
-    self.pasteView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.pasteView];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
-        [self.pasteView.centerYAnchor constraintEqualToAnchor:self.numberLabel.centerYAnchor],
-        [self.pasteView.heightAnchor constraintEqualToConstant:36],
-        [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:96],
-    ]];
-
-    [self refresh];
-
-    if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
-        [self.store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError *e) {}];
-    }
 }
 
-#pragma mark - Nhập số
-
-- (void)keyDown:(QDKeyButton *)b {
-    if (self.number.length >= 32) return;
-    [self.number appendString:b.key];
-
-    NSDictionary *tones = @{@"*": @1210, @"#": @1211};
-    SystemSoundID tone = tones[b.key] ? [tones[b.key] unsignedIntValue] : 1200 + (SystemSoundID)[b.key intValue];
-    AudioServicesPlaySystemSound(tone);
-    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+- (void)settingsChanged {
+    [self buildPad];
     [self refresh];
-}
-
-- (void)zeroLongPress:(UILongPressGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateBegan) return;
-    if ([self.number hasSuffix:@"0"]) {
-        [self.number replaceCharactersInRange:NSMakeRange(self.number.length - 1, 1) withString:@"+"];
-        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-        [self refresh];
-    }
-}
-
-- (void)suggestTapped {
-    if (!self.suggestNumber.length) return;
-    [self.number setString:self.suggestNumber];
-    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
-    [self refresh];
+    [self refreshRecents];
 }
 
 - (void)refreshRecents {
@@ -485,8 +527,12 @@ static UIColor *QDKindColor(QDCall *c) {
         today = [NSDateFormatter new]; today.dateFormat = @"HH:mm";
         other = [NSDateFormatter new]; other.dateFormat = @"dd/MM HH:mm";
     });
+    CGFloat cf = QDSettingChipFont();
+    for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.45);
     for (NSUInteger i = 0; i < self.recentChips.count; i++) {
         QDRecentChip *chip = self.recentChips[i];
+        chip.nameLabel.font = [UIFont systemFontOfSize:cf weight:UIFontWeightSemibold];
+        chip.subLabel.font = [UIFont monospacedDigitSystemFontOfSize:round(cf * 0.77) weight:UIFontWeightRegular];
         if (i >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
         QDCall *c = picked[i];
         UIColor *col = QDKindColor(c);

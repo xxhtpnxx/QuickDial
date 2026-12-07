@@ -2,6 +2,7 @@
 #import "DialViewController.h"
 #import "RecentsViewController.h"
 #import "ContactsViewController.h"
+#import "SettingsViewController.h"
 #import "PhoneUtils.h"
 
 @implementation AppDelegate
@@ -15,7 +16,9 @@
     contacts.tabBarItem = contacts.viewControllers.firstObject.tabBarItem;
 
     UITabBarController *tabs = [UITabBarController new];
-    tabs.viewControllers = @[[DialViewController new], recents, contacts];
+    UINavigationController *settings = [[UINavigationController alloc] initWithRootViewController:[SettingsViewController new]];
+    settings.tabBarItem = settings.viewControllers.firstObject.tabBarItem;
+    tabs.viewControllers = @[[DialViewController new], recents, contacts, settings];
     tabs.tabBar.tintColor = UIColor.systemGreenColor;
     tabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 

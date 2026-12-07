@@ -3,6 +3,7 @@
 #import "RecentsViewController.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
+#import "QDSettings.h"
 #import "CallDetailViewController.h"
 #import <ContactsUI/ContactsUI.h>
 
@@ -216,7 +217,7 @@ static NSString *foldVN(NSString *s) {
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.table.dataSource = self;
     self.table.delegate = self;
-    self.table.rowHeight = 60;
+    self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
     [self.table registerClass:QDCallCell.class forCellReuseIdentifier:@"call"];
     self.table.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.table];
@@ -256,12 +257,19 @@ static NSString *foldVN(NSString *s) {
     [self renderSlots];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadData)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged)
+                                               name:QDSettingsChangedNotification object:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self loadFavorites];   // có thể vừa thêm từ tab Bàn phím
     [self reloadData];
+}
+
+- (void)fontChanged {
+    self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
+    [self.table reloadData];
 }
 
 - (BOOL)merged { return [NSUserDefaults.standardUserDefaults boolForKey:kMergeKey]; }
@@ -381,6 +389,11 @@ static NSString *foldVN(NSString *s) {
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     QDCallCell *cell = [tv dequeueReusableCellWithIdentifier:@"call" forIndexPath:ip];
     QDCall *c = [self callAt:ip];
+    CGFloat fs = QDSettingRecentsFont();
+    cell.title.font = [UIFont systemFontOfSize:fs weight:UIFontWeightMedium];
+    cell.sub.font = [UIFont systemFontOfSize:round(fs * 0.76)];
+    cell.time.font = [UIFont monospacedDigitSystemFontOfSize:round(fs * 0.82) weight:UIFontWeightRegular];
+    cell.detail.font = [UIFont systemFontOfSize:round(fs * 0.76)];
 
     cell.dot.backgroundColor = colorForCall(c);
     NSString *title = [self displayNameFor:c];
