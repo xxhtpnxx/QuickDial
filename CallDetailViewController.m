@@ -34,7 +34,11 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowFavorite };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite };
+
+// Lịch sử ở trên, thông tin ở dưới
+static const NSInteger kSecHistory = 0;
+static const NSInteger kSecInfo = 1;
 
 @interface CallDetailViewController () <CNContactViewControllerDelegate>
 @property (nonatomic, copy) NSString *number;
@@ -78,7 +82,13 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
     [rows addObject:@(QDRowCopy)];
     // Số chưa có trong danh bạ → cho thêm vào danh bạ
-    if (self.number.length && ![[QDStore shared] nameForNumber:self.number]) [rows addObject:@(QDRowAddContact)];
+    if (self.number.length) {
+        BOOL saved = [[QDStore shared] nameForNumber:self.number] != nil;
+        [rows addObject:saved ? @(QDRowEditContact) : @(QDRowAddContact)];
+        self.navigationItem.rightBarButtonItem = saved
+            ? [[UIBarButtonItem alloc] initWithTitle:@"Sửa" style:UIBarButtonItemStylePlain target:self action:@selector(editContact)]
+            : nil;
+    }
     if (self.onAddFavorite && self.number.length) [rows addObject:@(QDRowFavorite)];
     self.rows = rows;
 }
@@ -192,6 +202,42 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
     [self.navigationController pushViewController:vc animated:YES];
 }
 
+// Mở liên hệ đã lưu ở chế độ sửa
+- (void)editContact {
+    NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
+    CNContactStore *store = [CNContactStore new];
+    NSPredicate *pred = [CNContact predicateForContactsMatchingPhoneNumber:[CNPhoneNumber phoneNumberWithStringValue:n]];
+    CNContact *c = [[store unifiedContactsMatchingPredicate:pred keysToFetch:@[[CNContactViewController descriptorForRequiredKeys]] error:nil] firstObject];
+    if (!c) { QDFlash(self, @"Không tìm thấy liên hệ"); return; }
+    CNContactViewController *vc = [CNContactViewController viewControllerForContact:c];
+    vc.contactStore = store;
+    vc.allowsEditing = YES;
+    vc.allowsActions = NO;
+    vc.delegate = self;
+    [self.navigationController pushViewController:vc animated:YES];
+    // Vào thẳng chế độ sửa (nếu iOS cho phép), không thì người dùng bấm "Sửa" trên thẻ
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIBarButtonItem *edit = vc.navigationItem.rightBarButtonItem;
+        if (edit.target && edit.action && [edit.target respondsToSelector:edit.action]) {
+            ((void (*)(id, SEL, id))[edit.target methodForSelector:edit.action])(edit.target, edit.action, edit);
+        }
+    });
+}
+
+// Quay lại từ màn hình sửa/thêm → cập nhật tên, dòng, tiêu đề
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (!self.isMovingToParentViewController) {
+        [[QDStore shared] reloadWithCompletion:^{
+            NSString *nm = [[QDStore shared] nameForNumber:self.number];
+            if (nm.length) self.name = nm;
+            [self buildRows];
+            [self buildHeader];
+            [self.tableView reloadData];
+        }];
+    }
+}
+
 - (void)contactViewController:(CNContactViewController *)vc didCompleteWithContact:(CNContact *)contact {
     if (!contact) return;
     NSString *name = [CNContactFormatter stringFromContact:contact style:CNContactFormatterStyleFullName];
@@ -221,18 +267,18 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? self.rows.count : self.history.count;
+    return s == kSecInfo ? self.rows.count : self.history.count;
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    if (s == 0) return nil;
+    if (s == kSecInfo) return @"Thông tin";
     double total = 0;
     for (QDCall *c in self.history) total += c.duration;
     return [NSString stringWithFormat:@"Lịch sử · %lu cuộc · %@", (unsigned long)self.history.count, QDDurationText(total)];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    if (ip.section == 1) {
+    if (ip.section == kSecHistory) {
         UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"h"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"h"];
         QDCall *c = self.history[ip.row];
         static NSDateFormatter *f;
@@ -292,6 +338,13 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
             cell.imageView.image = [UIImage systemImageNamed:@"person.crop.circle.badge.plus"];
             cell.imageView.tintColor = UIColor.systemBlueColor;
             break;
+        case QDRowEditContact:
+            cell.textLabel.text = @"Sửa liên hệ";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"pencil.circle"];
+            cell.imageView.tintColor = UIColor.systemBlueColor;
+            break;
         case QDRowFavorite:
             cell.textLabel.text = @"Thêm vào 10 số";
             cell.textLabel.textColor = UIColor.systemBlueColor;
@@ -303,7 +356,7 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section != 0) return;
+    if (ip.section != kSecInfo) return;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:   [self doCall]; break;
         case QDRowCarrier:  break;
@@ -321,6 +374,7 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
             break;
         case QDRowCopy:     [self doCopy]; break;
         case QDRowAddContact: [self addToContacts]; break;
+        case QDRowEditContact: [self editContact]; break;
         case QDRowFavorite:
             if (self.onAddFavorite) self.onAddFavorite([self displayName], self.number);
             break;
