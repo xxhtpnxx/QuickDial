@@ -158,7 +158,7 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
     self.sections = @{};
     self.sectionTitles = @[];
     [self.tableView reloadData];
-    [self showMessage:@"Chưa có quyền xem danh bạ.\nVào Cài đặt → Gọi nhanh → bật Danh bạ." button:@"Mở Cài đặt"];
+    [self showMessage:@"Chưa có quyền xem danh bạ.\nVào Cài đặt → Phone Magic → bật Danh bạ." button:@"Mở Cài đặt"];
 }
 
 - (void)showMessage:(NSString *)msg button:(NSString *)buttonTitle {

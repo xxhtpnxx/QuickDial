@@ -1,8 +1,8 @@
 Package: com.tweak.quickdial
-Name: Gọi nhanh
-Version: 1.6.7
+Name: Phone Magic
+Version: 1.7.0
 Architecture: iphoneos-arm64
-Description: App bàn phím số và danh bạ tối giản ngoài màn hình chính: gõ số hoặc chọn danh bạ là gọi, hiện nhà mạng.
+Description: Phone Magic — bàn phím, gần đây, danh bạ: gọi nhanh, nhà mạng, Zalo, nhãn số, 10 số tự chọn.
 Maintainer: you
 Author: you
 Section: Utilities

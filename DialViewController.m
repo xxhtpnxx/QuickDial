@@ -1,4 +1,4 @@
-// Gọi nhanh — bàn phím số tối giản, mở lên là gọi.
+// Phone Magic — bàn phím số tối giản, mở lên là gọi.
 
 #import "DialViewController.h"
 #import "PhoneUtils.h"

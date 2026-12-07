@@ -1,4 +1,4 @@
-# Gọi nhanh (QuickDial) — rootless, iOS 15–16
+# Phone Magic (QuickDial) — rootless, iOS 15–16
 
 App bàn phím số tối giản ngoài màn hình chính.
 

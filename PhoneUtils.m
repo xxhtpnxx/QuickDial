@@ -161,7 +161,7 @@ static void QDScheduleCallback(UIViewController *from, NSString *number, NSStrin
     UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound completionHandler:^(BOOL granted, NSError *e) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!granted) { QDFlash(from, @"Chưa cho phép thông báo cho Gọi nhanh"); return; }
+            if (!granted) { QDFlash(from, @"Chưa cho phép thông báo cho Phone Magic"); return; }
             UNMutableNotificationContent *c = [UNMutableNotificationContent new];
             c.title = [NSString stringWithFormat:@"Gọi lại cho %@", name];
             c.body = [NSString stringWithFormat:@"%@ — chạm để gọi", QDFormatNumber(number)];

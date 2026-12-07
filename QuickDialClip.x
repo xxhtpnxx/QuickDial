@@ -1,4 +1,4 @@
-// Tweak nhỏ chạy trong SpringBoard: khi app Gọi nhanh bấm "Dán",
+// Tweak nhỏ chạy trong SpringBoard: khi app Phone Magic bấm "Dán",
 // đọc bộ nhớ tạm (SpringBoard luôn có quyền) và gửi lại cho app.
 
 #import <UIKit/UIKit.h>

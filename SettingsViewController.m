@@ -53,7 +53,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecReset) {
         NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-        return [NSString stringWithFormat:@"Gọi nhanh %@", v ?: @""];
+        return [NSString stringWithFormat:@"Phone Magic %@", v ?: @""];
     }
     return nil;
 }

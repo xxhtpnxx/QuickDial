@@ -1,4 +1,4 @@
-name: Build Gọi nhanh (rootless)
+name: Build Phone Magic (rootless)
 
 on:
   push:
@@ -37,4 +37,4 @@ jobs:
         run: |
           VER=$(grep '^Version:' control | awk '{print $2}')
           gh release delete "v$VER" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "v$VER" packages/*.deb --title "Gọi nhanh $VER" --notes "Bản build tự động. Mở file .deb bằng Sileo hoặc Filza để cài."
+          gh release create "v$VER" packages/*.deb --title "Phone Magic $VER" --notes "Bản build tự động. Mở file .deb bằng Sileo hoặc Filza để cài."
