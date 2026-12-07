@@ -394,7 +394,16 @@ static NSString *foldVN(NSString *s) {
     if (carrier) [parts addObject:carrier];
     NSString *tag = QDLabelFor(c.number);
     if (tag) [parts addObject:[@"#" stringByAppendingString:tag]];
-    cell.sub.text = parts.count ? [parts componentsJoinedByString:@" · "] : @" ";
+    // Số điện thoại ở dòng phụ cũng mang màu theo loại cuộc gọi
+    NSString *subText = parts.count ? [parts componentsJoinedByString:@" · "] : @" ";
+    NSMutableAttributedString *sub = [[NSMutableAttributedString alloc] initWithString:subText attributes:@{
+        NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
+    }];
+    if (c.name.length && c.number.length) {
+        [sub addAttribute:NSForegroundColorAttributeName value:[colorForCall(c) colorWithAlphaComponent:0.85]
+                    range:NSMakeRange(0, QDFormatNumber(c.number).length)];
+    }
+    cell.sub.attributedText = sub;
 
     static NSDateFormatter *tf;
     static dispatch_once_t once;
