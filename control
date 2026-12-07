@@ -1,0 +1,9 @@
+Package: com.tweak.quickdial
+Name: Gọi nhanh
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: App bàn phím số tối giản ngoài màn hình chính: gõ số là gọi, hiện nhà mạng và tên danh bạ.
+Maintainer: you
+Author: you
+Section: Utilities
+Depends: firmware (>= 15.0)

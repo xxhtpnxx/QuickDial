@@ -1,0 +1,40 @@
+name: Build Gọi nhanh (rootless)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos
+        run: |
+          brew install ldid make xz
+          git clone --recursive --depth 1 https://github.com/theos/theos.git $HOME/theos
+          git clone --depth 1 https://github.com/theos/sdks.git $HOME/sdks
+          cp -R $HOME/sdks/iPhoneOS16*.sdk $HOME/theos/sdks/ || cp -R $HOME/sdks/*.sdk $HOME/theos/sdks/
+          ls $HOME/theos/sdks
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build .deb
+        run: gmake package FINALPACKAGE=1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickDial-rootless
+          path: packages/*.deb
+
+      - name: Publish Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep '^Version:' control | awk '{print $2}')
+          gh release delete "v$VER" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$VER" packages/*.deb --title "Gọi nhanh $VER" --notes "Bản build tự động. Mở file .deb bằng Sileo hoặc Filza để cài."
