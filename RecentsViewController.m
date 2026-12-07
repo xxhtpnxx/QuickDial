@@ -260,6 +260,7 @@ static NSString *foldVN(NSString *s) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self loadFavorites];   // có thể vừa thêm từ tab Bàn phím
     [self reloadData];
 }
 

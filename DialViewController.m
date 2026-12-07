@@ -3,6 +3,7 @@
 #import "DialViewController.h"
 #import "PhoneUtils.h"
 #import "QDStore.h"
+#import "CallDetailViewController.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
 #import <objc/message.h>
@@ -169,6 +170,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *subLabel;
 @property (nonatomic, copy) NSString *number;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, strong) UIButton *infoButton;
 @end
 
 @implementation QDRecentChip
@@ -188,16 +191,26 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
             v.userInteractionEnabled = NO;
             [self addSubview:v];
         }
+        _infoButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_infoButton setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]]
+                     forState:UIControlStateNormal];
+        _infoButton.tintColor = UIColor.systemGreenColor;
+        _infoButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_infoButton];
         [NSLayoutConstraint activateConstraints:@[
             [_dot.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
             [_dot.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [_dot.widthAnchor constraintEqualToConstant:7],
             [_dot.heightAnchor constraintEqualToConstant:7],
             [_nameLabel.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:7],
-            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-6],
+            [_infoButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_infoButton.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_infoButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [_infoButton.widthAnchor constraintEqualToConstant:32],
+            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
             [_nameLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:3],
             [_subLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-6],
+            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
             [_subLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:0],
         ]];
     }
@@ -376,6 +389,7 @@ static UIColor *QDKindColor(QDCall *c) {
             [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
             [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
             chip.hidden = YES;
+            [chip.infoButton addTarget:self action:@selector(recentInfoTapped:) forControlEvents:UIControlEventTouchUpInside];
             [rc addObject:chip];
             [chips addObject:chip];
         }
@@ -475,6 +489,7 @@ static UIColor *QDKindColor(QDCall *c) {
         QDCall *c = picked[i];
         UIColor *col = QDKindColor(c);
         chip.number = c.number;
+        chip.name = c.name;
         chip.dot.backgroundColor = col;
         chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
         chip.nameLabel.textColor = col;
@@ -492,6 +507,42 @@ static UIColor *QDKindColor(QDCall *c) {
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:chip.number forKey:@"lastNumber"];
     QDDial(chip.number);
+}
+
+- (void)recentInfoTapped:(UIButton *)sender {
+    QDRecentChip *chip = (QDRecentChip *)sender.superview;
+    if (![chip isKindOfClass:QDRecentChip.class] || !chip.number.length) return;
+    CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:chip.number name:chip.name];
+    __weak typeof(self) ws = self;
+    d.onAddFavorite = ^(NSString *name, NSString *number) {
+        [ws addFavoriteName:name number:number];
+    };
+    d.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                                       target:self action:@selector(closeDetail)];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:d];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)closeDetail {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+// Thêm vào 10 số tự chọn (dùng chung với tab Gần đây)
+- (void)addFavoriteName:(NSString *)name number:(NSString *)number {
+    NSMutableArray *favs = [[NSUserDefaults.standardUserDefaults arrayForKey:@"favorites"] mutableCopy] ?: [NSMutableArray array];
+    while (favs.count < 10) [favs addObject:@{}];
+    NSInteger slot = -1;
+    for (NSInteger i = 0; i < 10; i++) {
+        id f = favs[i];
+        if (![f isKindOfClass:NSDictionary.class] || ![f[@"number"] length]) { slot = i; break; }
+    }
+    UIViewController *top = self.presentedViewController ?: self;
+    if (slot < 0) { QDFlash(top, @"Đã đủ 10 số. Vào tab Gần đây, giữ lâu một ô để thay."); return; }
+    NSString *n = QDNormalizeVN(number).length >= 8 ? QDNormalizeVN(number) : number;
+    favs[slot] = @{ @"name": name ?: @"", @"number": n };
+    [NSUserDefaults.standardUserDefaults setObject:favs forKey:@"favorites"];
+    QDFlash(top, [NSString stringWithFormat:@"Đã thêm vào ô số %ld", (long)slot + 1]);
 }
 
 - (void)recentChipLongPress:(UILongPressGestureRecognizer *)g {
