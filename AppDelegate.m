@@ -5,6 +5,37 @@
 #import "SettingsViewController.h"
 #import "PhoneUtils.h"
 
+// Biểu tượng tab: ký hiệu nằm trong vòng tròn cùng cỡ.
+// Chưa chọn: vòng viền + ký hiệu. Đang chọn: vòng tô kín, ký hiệu khoét rỗng.
+static UIImage *QDTabIcon(NSString *symbol, BOOL selected) {
+    CGFloat size = 30;
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
+    UIImage *glyph = [[UIImage systemImageNamed:symbol withConfiguration:cfg] imageWithTintColor:UIColor.blackColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size) format:fmt];
+    UIImage *img = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGRect circle = CGRectInset(CGRectMake(0, 0, size, size), 1.5, 1.5);
+        CGSize gs = glyph.size;
+        CGRect gr = CGRectMake((size - gs.width) / 2, (size - gs.height) / 2, gs.width, gs.height);
+        if (selected) {
+            [UIColor.blackColor setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:circle] fill];
+            [glyph drawInRect:gr blendMode:kCGBlendModeDestinationOut alpha:1];
+        } else {
+            [UIColor.blackColor setStroke];
+            UIBezierPath *p = [UIBezierPath bezierPathWithOvalInRect:circle];
+            p.lineWidth = 1.5;
+            [p stroke];
+            [glyph drawInRect:gr];
+        }
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+static void QDStyleTab(UIViewController *vc, NSString *title, NSString *symbol) {
+    vc.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:QDTabIcon(symbol, NO) selectedImage:QDTabIcon(symbol, YES)];
+}
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
@@ -20,6 +51,10 @@
     settings.tabBarItem = settings.viewControllers.firstObject.tabBarItem;
     // Thứ tự: Cài đặt – Danh bạ – Bàn phím – Gần đây; mở app vào Bàn phím
     DialViewController *dial = [DialViewController new];
+    QDStyleTab(settings, @"Cài đặt", @"gearshape.fill");
+    QDStyleTab(contacts, @"Danh bạ", @"person.fill");
+    QDStyleTab(dial, @"Bàn phím", @"circle.grid.3x3.fill");
+    QDStyleTab(recents, @"Gần đây", @"clock.fill");
     tabs.viewControllers = @[settings, contacts, dial, recents];
     tabs.selectedViewController = dial;
     tabs.tabBar.tintColor = UIColor.systemGreenColor;
