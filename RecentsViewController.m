@@ -145,106 +145,151 @@ static NSString *foldVN(NSString *s) {
 
 #pragma mark - Lịch chọn ngày
 
-@interface QDCalendarSheet : UIViewController <UICalendarViewDelegate, UICalendarSelectionSingleDateDelegate>
+@interface QDCalendarSheet : UIViewController
 @property (nonatomic, strong) NSDate *selected;
 @property (nonatomic, strong) NSSet<NSString *> *daysWithCalls;   // "yyyy-MM-dd"
 @property (nonatomic, assign) BOOL filtering;
 @property (nonatomic, copy) void (^onPick)(NSDate *day);          // nil = bỏ lọc
-@property (nonatomic, strong) UIDatePicker *picker;               // iOS 15
 @property (nonatomic, strong) NSDate *pending;                    // ngày đang chọn, chờ xác nhận
-@property (nonatomic, strong) UIButton *confirmButton;
+@property (nonatomic, assign) NSInteger month, year;              // tháng/năm đang xem
+@property (nonatomic, strong) UIButton *monthButton, *yearButton, *confirmButton;
+@property (nonatomic, strong) NSArray<UIButton *> *dayButtons;    // 6 × 7
+@property (nonatomic, strong) NSCalendar *cal;
 @end
 
 @implementation QDCalendarSheet
 
-static NSString *QDDayKey(NSDateComponents *c) {
-    return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)c.year, (long)c.month, (long)c.day];
+- (NSString *)keyY:(NSInteger)y m:(NSInteger)m d:(NSInteger)d {
+    return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)y, (long)m, (long)d];
+}
+
+- (UIButton *)pillWithAction:(UIAction *)action {
+    UIButtonConfiguration *c = [UIButtonConfiguration tintedButtonConfiguration];
+    c.baseForegroundColor = UIColor.systemGreenColor;
+    c.baseBackgroundColor = UIColor.systemGreenColor;
+    c.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    return [UIButton buttonWithConfiguration:c primaryAction:action];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.cal = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    self.cal.firstWeekday = 2;   // Thứ 2 đầu tuần
+
+    NSDateComponents *dc = [self.cal components:NSCalendarUnitYear | NSCalendarUnitMonth fromDate:self.selected ?: NSDate.date];
+    self.month = dc.month;
+    self.year = dc.year;
+    self.pending = self.selected;
+    __weak typeof(self) ws = self;
 
     UILabel *title = [UILabel new];
     title.text = @"Xem cuộc gọi theo ngày";
     title.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
     title.textAlignment = NSTextAlignmentCenter;
 
-    UIView *calView;
-    NSCalendar *greg = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
-    greg.locale = [NSLocale localeWithLocaleIdentifier:@"vi_VN"];
-    greg.firstWeekday = 2;   // tuần bắt đầu từ Thứ 2
-    if (@available(iOS 16.0, *)) {
-        UICalendarView *cv = [UICalendarView new];
-        cv.calendar = greg;
-        cv.locale = greg.locale;
-        cv.fontDesign = UIFontDescriptorSystemDesignRounded;
-        cv.tintColor = UIColor.systemGreenColor;
-        cv.delegate = self;
-        cv.availableDateRange = [[NSDateInterval alloc] initWithStartDate:[NSDate dateWithTimeIntervalSince1970:946684800] endDate:NSDate.date];
-        UICalendarSelectionSingleDate *sel = [[UICalendarSelectionSingleDate alloc] initWithDelegate:self];
-        NSDate *show = self.selected ?: NSDate.date;
-        NSDateComponents *dc = [greg components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:show];
-        if (self.selected) sel.selectedDate = dc;
-        cv.visibleDateComponents = dc;     // mở đúng tháng hiện tại / tháng đang lọc
-        self.pending = self.selected;
-        cv.selectionBehavior = sel;
-        calView = cv;
-    } else {
-        self.picker = [UIDatePicker new];
-        self.picker.datePickerMode = UIDatePickerModeDate;
-        self.picker.preferredDatePickerStyle = UIDatePickerStyleInline;
-        self.picker.maximumDate = NSDate.date;
-        self.picker.locale = greg.locale;
-        self.picker.tintColor = UIColor.systemGreenColor;
-        if (self.selected) self.picker.date = self.selected;
-        __weak typeof(self) wself = self;
-        [self.picker addAction:[UIAction actionWithHandler:^(UIAction *a) { [wself updateConfirm]; }] forControlEvents:UIControlEventValueChanged];
-        calView = self.picker;
-    }
+    // Hàng chọn tháng / năm (bấm chọn từ danh sách, không cuộn)
+    UIButton *prev = [UIButton systemButtonWithImage:[UIImage systemImageNamed:@"chevron.left"] target:self action:@selector(prevMonth)];
+    UIButton *next = [UIButton systemButtonWithImage:[UIImage systemImageNamed:@"chevron.right"] target:self action:@selector(nextMonth)];
+    prev.tintColor = next.tintColor = UIColor.systemGreenColor;
+    self.monthButton = [self pillWithAction:nil];
+    self.yearButton = [self pillWithAction:nil];
+    self.monthButton.showsMenuAsPrimaryAction = YES;
+    self.yearButton.showsMenuAsPrimaryAction = YES;
+    UIStackView *head = [[UIStackView alloc] initWithArrangedSubviews:@[prev, self.monthButton, self.yearButton, next]];
+    head.spacing = 10;
+    head.alignment = UIStackViewAlignmentCenter;
+    head.distribution = UIStackViewDistributionFill;
+    [prev.widthAnchor constraintEqualToConstant:36].active = YES;
+    [next.widthAnchor constraintEqualToConstant:36].active = YES;
+    [self.monthButton.widthAnchor constraintEqualToAnchor:self.yearButton.widthAnchor].active = YES;
 
-    UIButtonConfiguration *(^cfg)(NSString *, UIColor *) = ^UIButtonConfiguration *(NSString *t, UIColor *c) {
-        UIButtonConfiguration *x = [UIButtonConfiguration tintedButtonConfiguration];
-        x.title = t;
-        x.baseForegroundColor = c;
-        x.baseBackgroundColor = c;
-        x.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        return x;
-    };
-    NSMutableArray *btns = [NSMutableArray array];
-    __weak typeof(self) ws = self;
-    [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Hôm nay", UIColor.systemGreenColor)
-                                        primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:NSDate.date]; }]]];
-    if (self.filtering) {
-        [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Bỏ lọc ngày", UIColor.systemRedColor)
-                                            primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:nil]; }]]];
+    // Thứ
+    NSMutableArray *wd = [NSMutableArray array];
+    for (NSString *t in @[@"T2", @"T3", @"T4", @"T5", @"T6", @"T7", @"CN"]) {
+        UILabel *l = [UILabel new];
+        l.text = t;
+        l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        l.textColor = UIColor.secondaryLabelColor;
+        l.textAlignment = NSTextAlignmentCenter;
+        [wd addObject:l];
     }
-    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:btns];
-    bar.spacing = 10;
-    bar.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *week = [[UIStackView alloc] initWithArrangedSubviews:wd];
+    week.distribution = UIStackViewDistributionFillEqually;
+
+    // Lưới ngày 6 × 7
+    NSMutableArray *btns = [NSMutableArray array];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (int r = 0; r < 6; r++) {
+        NSMutableArray *rb = [NSMutableArray array];
+        for (int c = 0; c < 7; c++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            b.titleLabel.font = [UIFont systemFontOfSize:17];
+            b.layer.cornerRadius = 21;
+            [b addTarget:self action:@selector(dayTapped:) forControlEvents:UIControlEventTouchUpInside];
+            UIView *dot = [UIView new];
+            dot.tag = 99;
+            dot.backgroundColor = UIColor.systemGreenColor;
+            dot.layer.cornerRadius = 2.5;
+            dot.userInteractionEnabled = NO;
+            dot.translatesAutoresizingMaskIntoConstraints = NO;
+            [b addSubview:dot];
+            [NSLayoutConstraint activateConstraints:@[
+                [dot.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
+                [dot.bottomAnchor constraintEqualToAnchor:b.bottomAnchor constant:-3],
+                [dot.widthAnchor constraintEqualToConstant:5],
+                [dot.heightAnchor constraintEqualToConstant:5],
+                [b.heightAnchor constraintEqualToConstant:42],
+            ]];
+            [rb addObject:b];
+            [btns addObject:b];
+        }
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rb];
+        row.distribution = UIStackViewDistributionFillEqually;
+        row.spacing = 4;
+        [rows addObject:row];
+    }
+    self.dayButtons = btns;
+    UIStackView *grid = [[UIStackView alloc] initWithArrangedSubviews:rows];
+    grid.axis = UILayoutConstraintAxisVertical;
+    grid.spacing = 4;
 
     UILabel *hint = [UILabel new];
-    hint.text = @"Chạm vào một ngày rồi bấm Xác nhận. Ngày có chấm xanh là ngày có cuộc gọi.";
+    hint.text = @"Chọn tháng, năm ở trên → chạm vào ngày → bấm Xác nhận. Chấm xanh là ngày có cuộc gọi.";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
     hint.textAlignment = NSTextAlignmentCenter;
 
-    // Nút xác nhận: chọn ngày xong mới bấm để xem
+    UIButtonConfiguration *(^cfg)(NSString *, UIColor *) = ^UIButtonConfiguration *(NSString *t, UIColor *c) {
+        UIButtonConfiguration *x = [UIButtonConfiguration tintedButtonConfiguration];
+        x.title = t; x.baseForegroundColor = c; x.baseBackgroundColor = c;
+        x.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        return x;
+    };
+    NSMutableArray *bb = [NSMutableArray array];
+    [bb addObject:[UIButton buttonWithConfiguration:cfg(@"Hôm nay", UIColor.systemGreenColor)
+                                      primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:NSDate.date]; }]]];
+    if (self.filtering)
+        [bb addObject:[UIButton buttonWithConfiguration:cfg(@"Bỏ lọc ngày", UIColor.systemRedColor)
+                                          primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:nil]; }]]];
+    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:bb];
+    bar.spacing = 10;
+    bar.distribution = UIStackViewDistributionFillEqually;
+
     UIButtonConfiguration *cc = [UIButtonConfiguration filledButtonConfiguration];
     cc.baseBackgroundColor = UIColor.systemGreenColor;
     cc.baseForegroundColor = UIColor.blackColor;
     cc.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     self.confirmButton = [UIButton buttonWithConfiguration:cc primaryAction:[UIAction actionWithHandler:^(UIAction *a) {
-        NSDate *d = ws.picker ? ws.picker.date : ws.pending;
-        if (d) [ws pick:d];
+        if (ws.pending) [ws pick:ws.pending];
     }]];
-    [self updateConfirm];
 
-    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[title, calView, hint, bar, self.confirmButton]];
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[title, head, week, grid, hint, bar, self.confirmButton]];
     st.axis = UILayoutConstraintAxisVertical;
     st.spacing = 12;
+    [st setCustomSpacing:6 afterView:week];
     st.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:st];
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
@@ -252,37 +297,119 @@ static NSString *QDDayKey(NSDateComponents *c) {
         [st.topAnchor constraintEqualToAnchor:g.topAnchor constant:18],
         [st.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
         [st.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [head.heightAnchor constraintEqualToConstant:40],
         [bar.heightAnchor constraintEqualToConstant:40],
         [self.confirmButton.heightAnchor constraintEqualToConstant:50],
     ]];
+    [self reloadMonth];
+}
+
+- (void)setTitle:(NSString *)t onButton:(UIButton *)b {
+    UIButtonConfiguration *c = b.configuration;
+    c.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold] }];
+    b.configuration = c;
+}
+
+- (void)reloadMonth {
+    NSDateComponents *now = [self.cal components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:NSDate.date];
+    __weak typeof(self) ws = self;
+
+    // Menu tháng
+    [self setTitle:[NSString stringWithFormat:@"Tháng %ld ▾", (long)self.month] onButton:self.monthButton];
+    NSMutableArray *mi = [NSMutableArray array];
+    for (NSInteger m = 1; m <= 12; m++) {
+        UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"Tháng %ld", (long)m] image:nil identifier:nil handler:^(UIAction *x) {
+            ws.month = m; [ws reloadMonth];
+        }];
+        a.state = (m == self.month) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        if (self.year == now.year && m > now.month) a.attributes = UIMenuElementAttributesDisabled;
+        [mi addObject:a];
+    }
+    self.monthButton.menu = [UIMenu menuWithTitle:@"Chọn tháng" children:mi];
+
+    // Menu năm: từ năm có cuộc gọi cũ nhất (ít nhất 5 năm) đến năm nay
+    NSInteger minYear = now.year - 5;
+    for (NSString *k in self.daysWithCalls) minYear = MIN(minYear, [[k substringToIndex:4] integerValue]);
+    [self setTitle:[NSString stringWithFormat:@"%ld ▾", (long)self.year] onButton:self.yearButton];
+    NSMutableArray *yi = [NSMutableArray array];
+    for (NSInteger y = now.year; y >= minYear; y--) {
+        UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"Năm %ld", (long)y] image:nil identifier:nil handler:^(UIAction *x) {
+            ws.year = y;
+            if (y == now.year && ws.month > now.month) ws.month = now.month;
+            [ws reloadMonth];
+        }];
+        a.state = (y == self.year) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [yi addObject:a];
+    }
+    self.yearButton.menu = [UIMenu menuWithTitle:@"Chọn năm" children:yi];
+
+    // Lưới ngày
+    NSDateComponents *first = [NSDateComponents new];
+    first.year = self.year; first.month = self.month; first.day = 1;
+    NSDate *firstDate = [self.cal dateFromComponents:first];
+    NSInteger days = [self.cal rangeOfUnit:NSCalendarUnitDay inUnit:NSCalendarUnitMonth forDate:firstDate].length;
+    NSInteger wk = [self.cal component:NSCalendarUnitWeekday fromDate:firstDate];   // 1 = CN
+    NSInteger offset = (wk + 5) % 7;                                                 // T2 = 0
+    NSDateComponents *sel = self.pending ? [self.cal components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:self.pending] : nil;
+
+    for (NSInteger i = 0; i < (NSInteger)self.dayButtons.count; i++) {
+        UIButton *b = self.dayButtons[i];
+        NSInteger d = i - offset + 1;
+        UIView *dot = [b viewWithTag:99];
+        if (d < 1 || d > days) {
+            [b setTitle:@"" forState:UIControlStateNormal];
+            b.enabled = NO; b.backgroundColor = UIColor.clearColor; dot.hidden = YES; b.tag = 0;
+            continue;
+        }
+        b.tag = d;
+        [b setTitle:[NSString stringWithFormat:@"%ld", (long)d] forState:UIControlStateNormal];
+        BOOL future = (self.year > now.year) || (self.year == now.year && (self.month > now.month || (self.month == now.month && d > now.day)));
+        BOOL isToday = (self.year == now.year && self.month == now.month && d == now.day);
+        BOOL isSel = sel && sel.year == self.year && sel.month == self.month && sel.day == d;
+        b.enabled = !future;
+        b.backgroundColor = isSel ? UIColor.systemGreenColor : UIColor.clearColor;
+        UIColor *fg = future ? UIColor.tertiaryLabelColor : (isSel ? UIColor.blackColor : (isToday ? UIColor.systemGreenColor : UIColor.labelColor));
+        [b setTitleColor:fg forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.tertiaryLabelColor forState:UIControlStateDisabled];
+        b.titleLabel.font = [UIFont systemFontOfSize:17 weight:(isSel || isToday) ? UIFontWeightSemibold : UIFontWeightRegular];
+        dot.hidden = ![self.daysWithCalls containsObject:[self keyY:self.year m:self.month d:d]];
+        dot.backgroundColor = isSel ? UIColor.blackColor : UIColor.systemGreenColor;
+    }
+    [self updateConfirm];
+}
+
+- (void)prevMonth {
+    if (--self.month < 1) { self.month = 12; self.year--; }
+    [self reloadMonth];
+}
+
+- (void)nextMonth {
+    NSDateComponents *now = [self.cal components:NSCalendarUnitYear | NSCalendarUnitMonth fromDate:NSDate.date];
+    if (self.year == now.year && self.month >= now.month) return;
+    if (++self.month > 12) { self.month = 1; self.year++; }
+    [self reloadMonth];
+}
+
+- (void)dayTapped:(UIButton *)b {
+    if (b.tag < 1) return;
+    NSDateComponents *c = [NSDateComponents new];
+    c.year = self.year; c.month = self.month; c.day = b.tag;
+    self.pending = [self.cal dateFromComponents:c];
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [self reloadMonth];
 }
 
 - (void)updateConfirm {
-    NSDate *d = self.picker ? self.picker.date : self.pending;
     NSDateFormatter *f = [NSDateFormatter new];
     f.dateFormat = @"dd/MM/yyyy";
-    UIButtonConfiguration *c = self.confirmButton.configuration;
-    c.attributedTitle = [[NSAttributedString alloc] initWithString:d ? [NSString stringWithFormat:@"Xác nhận · Xem ngày %@", [f stringFromDate:d]] : @"Chọn một ngày trên lịch"
-                                                        attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold] }];
-    self.confirmButton.configuration = c;
-    self.confirmButton.enabled = (d != nil);
+    [self setTitle:self.pending ? [NSString stringWithFormat:@"Xác nhận · Xem ngày %@", [f stringFromDate:self.pending]] : @"Chọn một ngày trên lịch"
+          onButton:self.confirmButton];
+    self.confirmButton.enabled = (self.pending != nil);
 }
 
 - (void)pick:(NSDate *)day {
     void (^cb)(NSDate *) = self.onPick;
     [self dismissViewControllerAnimated:YES completion:^{ if (cb) cb(day); }];
-}
-
-- (UICalendarViewDecoration *)calendarView:(UICalendarView *)cv decorationForDateComponents:(NSDateComponents *)dc API_AVAILABLE(ios(16.0)) {
-    if ([self.daysWithCalls containsObject:QDDayKey(dc)])
-        return [UICalendarViewDecoration decorationWithColor:UIColor.systemGreenColor size:UICalendarViewDecorationSizeSmall];
-    return nil;
-}
-
-- (void)dateSelection:(UICalendarSelectionSingleDate *)selection didSelectDate:(NSDateComponents *)dc API_AVAILABLE(ios(16.0)) {
-    if (!dc) return;
-    NSDate *d = [NSCalendar.currentCalendar dateFromComponents:dc];
-    if (d) { self.pending = d; [self updateConfirm]; }   // chỉ chọn, chờ bấm Xác nhận
 }
 
 @end
