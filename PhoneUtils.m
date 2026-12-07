@@ -223,6 +223,8 @@ void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void)) {
     [from presentViewController:a animated:YES completion:nil];
 }
 
+void QDOpenAppBundle(NSString *bundleId);
+
 // Gọi lại qua app (Zalo, Messenger...) giống app Điện thoại: nhờ TelephonyUtilities mở app với mã người gọi
 void QDDialVia(NSString *handle, NSString *providerId) {
     if (!handle.length) return;
@@ -248,7 +250,11 @@ void QDDialVia(NSString *handle, NSString *providerId) {
             if (h) [req setValue:h forKey:@"handle"];
             SEL launch = NSSelectorFromString(@"launchAppForDialRequest:completion:");
             if ([center respondsToSelector:launch]) {
-                void (^done)(id) = ^(id x) {};
+                NSString *pid = [providerId copy];
+                void (^done)(id) = ^(id err) {
+                    // Gọi thẳng không được → mở app để người dùng gọi tiếp trong app
+                    if (err) dispatch_async(dispatch_get_main_queue(), ^{ QDOpenAppBundle(pid); });
+                };
                 ((void (*)(id, SEL, id, id))objc_msgSend)(center, launch, req, done);
                 return;
             }
@@ -258,8 +264,21 @@ void QDDialVia(NSString *handle, NSString *providerId) {
     } @catch (NSException *e) {}
 
     // Dự phòng: mở app gọi (người dùng tự bấm gọi trong app)
+    QDOpenAppBundle(providerId);
+}
+
+// Số điện thoại VN: 0xxxxxxxxx (10 số) / 02xxxxxxxxx (11 số) hoặc bắt đầu bằng +
+BOOL QDLooksLikePhone(NSString *raw) {
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if ([t hasPrefix:@"+"]) return YES;
+    NSString *n = QDNormalizeVN(t);
+    return [n hasPrefix:@"0"] && (n.length == 10 || n.length == 11);
+}
+
+void QDOpenAppBundle(NSString *bundleId) {
+    if (!bundleId.length) return;
     Class ws = objc_getClass("LSApplicationWorkspace");
     id w = ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace"));
     SEL openApp = NSSelectorFromString(@"openApplicationWithBundleID:");
-    if ([w respondsToSelector:openApp]) ((BOOL (*)(id, SEL, id))objc_msgSend)(w, openApp, providerId);
+    if ([w respondsToSelector:openApp]) ((BOOL (*)(id, SEL, id))objc_msgSend)(w, openApp, bundleId);
 }

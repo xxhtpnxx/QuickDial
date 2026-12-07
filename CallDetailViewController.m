@@ -34,7 +34,7 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen };
 
 // Lịch sử ở trên, thông tin ở dưới
 static const NSInteger kSecHistory = 0;
@@ -59,7 +59,7 @@ static const NSInteger kSecInfo = 1;
 }
 
 - (NSString *)zaloLink { return [@"zalo.me/" stringByAppendingString:QDNormalizeVN(self.number)]; }
-- (BOOL)isAppId { return self.app.length && QDNormalizeVN(self.number).length < 8; }   // mã Zalo…, không phải số điện thoại
+- (BOOL)isAppId { return self.app.length && !QDLooksLikePhone(self.number); }   // mã Zalo…, không phải số điện thoại
 - (BOOL)isPhone { return ![self isAppId] && QDNormalizeVN(self.number).length >= 8; }
 - (NSString *)displayName {
     if (self.name.length) return self.name;
@@ -88,6 +88,12 @@ static const NSInteger kSecInfo = 1;
 }
 
 - (void)buildRows {
+    if ([self isAppId]) {
+        // ID Zalo…: gọi qua app, mở app, sao chép ID
+        self.rows = @[@(QDRowNumber), @(QDRowAppCall), @(QDRowAppOpen), @(QDRowCopy)];
+        self.navigationItem.rightBarButtonItem = nil;
+        return;
+    }
     NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
     if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
@@ -137,7 +143,7 @@ static const NSInteger kSecInfo = 1;
     NSMutableArray *btns = [NSMutableArray array];
     [btns addObject:[self actionButton:@"Gọi" icon:@"phone.fill" color:UIColor.systemGreenColor action:@selector(doCall)]];
     if ([self isPhone]) [btns addObject:[self actionButton:@"Zalo" icon:@"bubble.left.fill" color:[UIColor colorWithRed:0 green:0.41 blue:1 alpha:1] action:@selector(doZalo)]];
-    [btns addObject:[self actionButton:@"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemGrayColor action:@selector(doCopy)]];
+    [btns addObject:[self actionButton:[self isAppId] ? @"Chép ID" : @"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemGrayColor action:@selector(doCopy)]];
     [btns addObject:[self actionButton:@"Nhắc" icon:@"alarm.fill" color:UIColor.systemOrangeColor action:@selector(doRemind:)]];
     UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:btns];
     bar.distribution = UIStackViewDistributionFillEqually;
@@ -168,7 +174,7 @@ static const NSInteger kSecInfo = 1;
 
 - (void)updateSubLabel {
     NSMutableArray *parts = [NSMutableArray array];
-    if ([self isAppId]) [parts addObject:[NSString stringWithFormat:@"Gọi qua %@", self.app]];
+    if ([self isAppId]) [parts addObject:[NSString stringWithFormat:@"ID %@: %@", self.app, self.number]];
     else if (self.name.length && self.number.length) [parts addObject:QDFormatNumber(self.number)];
     NSString *c = QDCarrierFor(self.number);
     if (c) [parts addObject:c];
@@ -270,7 +276,7 @@ static const NSInteger kSecInfo = 1;
 - (void)doZalo { QDOpenZalo(self.number); }
 - (void)doCopy {
     UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
-    QDFlash(self, @"Đã sao chép số");
+    QDFlash(self, [self isAppId] ? @"Đã sao chép ID" : @"Đã sao chép số");
 }
 - (void)doRemind:(UIView *)sender { QDAskReminder(self, self.number, [self displayName], sender); }
 
@@ -315,7 +321,7 @@ static const NSInteger kSecInfo = 1;
     cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:
-            cell.textLabel.text = [self isAppId] ? [NSString stringWithFormat:@"Mã %@", self.app] : @"Số điện thoại";
+            cell.textLabel.text = [self isAppId] ? [NSString stringWithFormat:@"ID %@", self.app] : @"Số điện thoại";
             cell.detailTextLabel.text = self.number.length ? QDFormatNumber(QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number) : @"Số ẩn";
             cell.detailTextLabel.textColor = UIColor.systemGreenColor;
             break;
@@ -339,7 +345,7 @@ static const NSInteger kSecInfo = 1;
             cell.detailTextLabel.text = nil;
             break;
         case QDRowCopy:
-            cell.textLabel.text = @"Sao chép số";
+            cell.textLabel.text = [self isAppId] ? [NSString stringWithFormat:@"Sao chép ID %@", self.app] : @"Sao chép số";
             cell.textLabel.textColor = UIColor.systemBlueColor;
             cell.detailTextLabel.text = nil;
             break;
@@ -355,6 +361,20 @@ static const NSInteger kSecInfo = 1;
             cell.textLabel.textColor = UIColor.systemBlueColor;
             cell.detailTextLabel.text = nil;
             cell.imageView.image = [UIImage systemImageNamed:@"pencil.circle"];
+            cell.imageView.tintColor = UIColor.systemBlueColor;
+            break;
+        case QDRowAppCall:
+            cell.textLabel.text = [NSString stringWithFormat:@"Gọi qua %@", self.app];
+            cell.textLabel.textColor = UIColor.systemGreenColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"phone.fill"];
+            cell.imageView.tintColor = UIColor.systemGreenColor;
+            break;
+        case QDRowAppOpen:
+            cell.textLabel.text = [NSString stringWithFormat:@"Mở %@", self.app];
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"arrow.up.forward.app"];
             cell.imageView.tintColor = UIColor.systemBlueColor;
             break;
         case QDRowFavorite:
@@ -385,6 +405,8 @@ static const NSInteger kSecInfo = 1;
             QDFlash(self, @"Đã sao chép link Zalo");
             break;
         case QDRowCopy:     [self doCopy]; break;
+        case QDRowAppCall:  [self doCall]; break;
+        case QDRowAppOpen:  QDOpenAppBundle(self.providerId); break;
         case QDRowAddContact: [self addToContacts]; break;
         case QDRowEditContact: [self editContact]; break;
         case QDRowFavorite:

@@ -15,3 +15,5 @@ void QDFlash(UIViewController *from, NSString *msg);
 void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIView *source);
 void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void));
 void QDDialVia(NSString *handle, NSString *providerId);   // gọi lại qua Zalo/Messenger… như app Điện thoại
+BOOL QDLooksLikePhone(NSString *raw);       // có phải số điện thoại VN không (khác ID Zalo…)
+void QDOpenAppBundle(NSString *bundleId);

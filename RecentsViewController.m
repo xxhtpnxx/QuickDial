@@ -716,7 +716,7 @@ static NSString *foldVN(NSString *s) {
 
 - (NSString *)displayNameFor:(QDCall *)c {
     if (c.name.length) return c.name;
-    if (c.app && QDNormalizeVN(c.number).length < 8) return [NSString stringWithFormat:@"Người dùng %@", c.app];
+    if (c.app && !QDLooksLikePhone(c.number)) return [NSString stringWithFormat:@"Người dùng %@", c.app];
     return c.number.length ? QDFormatNumber(c.number) : @"Số ẩn";
 }
 
@@ -736,7 +736,7 @@ static NSString *foldVN(NSString *s) {
     cell.title.textColor = colorForCall(c);   // tên/số cùng màu với chấm
 
     NSMutableArray *parts = [NSMutableArray array];
-    BOOL appId = c.app && QDNormalizeVN(c.number).length < 8;   // mã người dùng Zalo… không phải số điện thoại
+    BOOL appId = c.app && !QDLooksLikePhone(c.number);   // mã người dùng Zalo… không phải số điện thoại
     if (c.name.length && !appId) [parts addObject:QDFormatNumber(c.number)];
     NSString *carrier = appId ? nil : QDCarrierFor(c.number);
     if (carrier) [parts addObject:carrier];

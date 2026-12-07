@@ -546,7 +546,7 @@ static UIColor *QDKindColor(QDCall *c) {
         chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
         chip.nameLabel.textColor = col;
         NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
-        BOOL appId = c.app && QDNormalizeVN(c.number).length < 8;
+        BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
         NSString *carrier = c.app ?: QDCarrierFor(c.number);
         chip.subLabel.text = carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when;
