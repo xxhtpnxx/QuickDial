@@ -40,7 +40,7 @@ static NSString *columnString(sqlite3_stmt *st, int i) {
     return t ? [NSString stringWithUTF8String:(const char *)t] : nil;
 }
 
-static NSArray<QDCall *> *loadFromSQLite(NSString **err) {
+static NSArray<QDCall *> *loadFromSQLiteRange(NSString **err, NSDate *from, NSDate *to) {
     sqlite3 *db = NULL;
     if (sqlite3_open_v2(kDBPath.UTF8String, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
         if (err) *err = [NSString stringWithFormat:@"Không mở được lịch sử cuộc gọi (%s)", db ? sqlite3_errmsg(db) : "?"];
@@ -66,8 +66,11 @@ static NSArray<QDCall *> *loadFromSQLite(NSString **err) {
     NSArray *want = @[@"ZADDRESS", @"ZDATE", @"ZDURATION", @"ZORIGINATED", @"ZANSWERED", @"ZSERVICE_PROVIDER", @"ZNAME"];
     NSMutableArray *sel = [NSMutableArray array];
     for (NSString *c in want) [sel addObject:[cols containsObject:c] ? c : @"NULL"];
-    NSString *sql = [NSString stringWithFormat:@"SELECT %@ FROM ZCALLRECORD ORDER BY ZDATE DESC LIMIT %ld",
-                     [sel componentsJoinedByString:@", "], (long)QDSettingHistoryLimit()];
+    NSString *where = (from && to) ? [NSString stringWithFormat:@" WHERE ZDATE >= %f AND ZDATE < %f",
+                                      from.timeIntervalSinceReferenceDate, to.timeIntervalSinceReferenceDate] : @"";
+    long limit = (from && to) ? 5000 : (long)QDSettingHistoryLimit();
+    NSString *sql = [NSString stringWithFormat:@"SELECT %@ FROM ZCALLRECORD%@ ORDER BY ZDATE DESC LIMIT %ld",
+                     [sel componentsJoinedByString:@", "], where, limit];
 
     NSMutableArray *out = [NSMutableArray array];
     if (sqlite3_prepare_v2(db, sql.UTF8String, -1, &st, NULL) == SQLITE_OK) {
@@ -95,6 +98,8 @@ static NSArray<QDCall *> *loadFromSQLite(NSString **err) {
 }
 
 // Cách dự phòng: framework CallHistory của Apple
+static NSArray<QDCall *> *loadFromSQLite(NSString **err) { return loadFromSQLiteRange(err, nil, nil); }
+
 static NSArray<QDCall *> *loadFromFramework(void) {
     dlopen("/System/Library/PrivateFrameworks/CallHistory.framework/CallHistory", RTLD_LAZY);
     Class cls = objc_getClass("CHManager");
@@ -129,6 +134,43 @@ static NSArray<QDCall *> *loadFromFramework(void) {
     return out;
 }
 
+// Gộp các cuộc liên tiếp cùng số, cùng loại, cùng ngày
+static NSArray<QDCall *> *QDGroupConsecutive(NSArray<QDCall *> *raw) {
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    NSMutableArray<QDCall *> *grouped = [NSMutableArray array];
+    for (QDCall *c in raw) {
+        QDCall *last = grouped.lastObject;
+        if (last && [last.number isEqualToString:c.number] && last.kind == c.kind &&
+            ((last.app == nil && c.app == nil) || [last.app isEqualToString:c.app]) &&
+            [cal isDate:last.date inSameDayAsDate:c.date]) {
+            last.count += 1;
+            last.totalDuration += c.duration;
+            continue;
+        }
+        QDCall *g = [QDCall new];
+        g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
+        [grouped addObject:g];
+    }
+    return grouped;
+}
+
+// Gộp theo số: mỗi số một dòng, lấy cuộc mới nhất làm đại diện
+static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
+    NSMutableDictionary<NSString *, QDCall *> *byNumber = [NSMutableDictionary dictionary];
+    NSMutableArray<QDCall *> *merged = [NSMutableArray array];
+    for (QDCall *c in raw) {
+        QDCall *g = byNumber[c.number];
+        if (g) { g.count += 1; g.totalDuration += c.duration; continue; }
+        g = [QDCall new];
+        g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
+        g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
+        byNumber[c.number] = g;
+        [merged addObject:g];
+    }
+    return merged;
+}
+
 @interface QDStore ()
 @property (nonatomic, strong) NSArray<QDCall *> *calls;
 @property (nonatomic, strong) NSArray<QDCall *> *mergedCalls;
@@ -146,6 +188,27 @@ static NSArray<QDCall *> *loadFromFramework(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{ s = [QDStore new]; });
     return s;
+}
+
+- (void)loadDay:(NSDate *)day completion:(void (^)(NSArray<QDCall *> *raw, NSArray<QDCall *> *grouped, NSArray<QDCall *> *merged))done {
+    NSDictionary *names = self.contactNames ?: @{};
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSCalendar *cal = NSCalendar.currentCalendar;
+        NSDate *from = [cal startOfDayForDate:day];
+        NSDate *to = [cal dateByAddingUnit:NSCalendarUnitDay value:1 toDate:from options:0];
+        NSString *err = nil;
+        NSArray<QDCall *> *raw = loadFromSQLiteRange(&err, from, to);
+        if (!raw.count) {
+            NSMutableArray *fw = [NSMutableArray array];
+            for (QDCall *c in loadFromFramework() ?: @[])
+                if ([c.date compare:from] != NSOrderedAscending && [c.date compare:to] == NSOrderedAscending) [fw addObject:c];
+            if (fw.count) raw = fw;
+        }
+        if (!raw) raw = @[];
+        for (QDCall *c in raw) { NSString *n = names[c.number]; if (n) c.name = n; }
+        NSArray *g = QDGroupConsecutive(raw), *m = QDGroupByNumber(raw);
+        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(raw, g, m); });
+    });
 }
 
 - (NSString *)nameForNumber:(NSString *)number {
@@ -187,36 +250,8 @@ static NSArray<QDCall *> *loadFromFramework(void) {
             if (n) c.name = n;
         }
 
-        // Gộp các cuộc liên tiếp cùng số, cùng loại, cùng ngày
-        NSCalendar *cal = NSCalendar.currentCalendar;
-        NSMutableArray<QDCall *> *grouped = [NSMutableArray array];
-        for (QDCall *c in raw) {
-            QDCall *last = grouped.lastObject;
-            if (last && [last.number isEqualToString:c.number] && last.kind == c.kind &&
-                ((last.app == nil && c.app == nil) || [last.app isEqualToString:c.app]) &&
-                [cal isDate:last.date inSameDayAsDate:c.date]) {
-                last.count += 1;
-                last.totalDuration += c.duration;
-                continue;
-            }
-            QDCall *g = [QDCall new];
-            g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-            g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
-            [grouped addObject:g];
-        }
-
-        // Gộp theo số: mỗi số một dòng, lấy cuộc mới nhất làm đại diện
-        NSMutableDictionary<NSString *, QDCall *> *byNumber = [NSMutableDictionary dictionary];
-        NSMutableArray<QDCall *> *merged = [NSMutableArray array];
-        for (QDCall *c in raw) {
-            QDCall *g = byNumber[c.number];
-            if (g) { g.count += 1; g.totalDuration += c.duration; continue; }
-            g = [QDCall new];
-            g.number = c.number; g.name = c.name; g.date = c.date; g.duration = c.duration;
-            g.kind = c.kind; g.app = c.app; g.count = 1; g.totalDuration = c.duration;
-            byNumber[c.number] = g;
-            [merged addObject:g];
-        }
+        NSArray<QDCall *> *grouped = QDGroupConsecutive(raw);
+        NSArray<QDCall *> *merged = QDGroupByNumber(raw);
 
         // Số trong lịch sử cũng dùng để gợi ý
         NSMutableSet *seen = [NSMutableSet setWithArray:names.allKeys];

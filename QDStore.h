@@ -27,5 +27,7 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 @property (nonatomic, readonly) NSString *monthStats;          // dòng thống kê tháng
 - (void)reloadWithCompletion:(void (^)(void))done;
 - (NSString *)nameForNumber:(NSString *)number;
+// Cuộc gọi của một ngày (đọc thẳng, không giới hạn theo Cài đặt)
+- (void)loadDay:(NSDate *)day completion:(void (^)(NSArray<QDCall *> *raw, NSArray<QDCall *> *grouped, NSArray<QDCall *> *merged))done;
 - (NSArray<NSString *> *)bestSuggestionForDigits:(NSString *)digits;   // @[tên, số] hoặc nil
 @end

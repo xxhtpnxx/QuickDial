@@ -143,6 +143,126 @@ static NSString *foldVN(NSString *s) {
 }
 @end
 
+#pragma mark - Lịch chọn ngày
+
+@interface QDCalendarSheet : UIViewController <UICalendarViewDelegate, UICalendarSelectionSingleDateDelegate>
+@property (nonatomic, strong) NSDate *selected;
+@property (nonatomic, strong) NSSet<NSString *> *daysWithCalls;   // "yyyy-MM-dd"
+@property (nonatomic, assign) BOOL filtering;
+@property (nonatomic, copy) void (^onPick)(NSDate *day);          // nil = bỏ lọc
+@property (nonatomic, strong) UIDatePicker *picker;               // iOS 15
+@end
+
+@implementation QDCalendarSheet
+
+static NSString *QDDayKey(NSDateComponents *c) {
+    return [NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)c.year, (long)c.month, (long)c.day];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+
+    UILabel *title = [UILabel new];
+    title.text = @"Xem cuộc gọi theo ngày";
+    title.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+    title.textAlignment = NSTextAlignmentCenter;
+
+    UIView *calView;
+    NSCalendar *greg = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    greg.locale = [NSLocale localeWithLocaleIdentifier:@"vi_VN"];
+    greg.firstWeekday = 2;   // tuần bắt đầu từ Thứ 2
+    if (@available(iOS 16.0, *)) {
+        UICalendarView *cv = [UICalendarView new];
+        cv.calendar = greg;
+        cv.locale = greg.locale;
+        cv.fontDesign = UIFontDescriptorSystemDesignRounded;
+        cv.tintColor = UIColor.systemGreenColor;
+        cv.delegate = self;
+        cv.availableDateRange = [[NSDateInterval alloc] initWithStartDate:[NSDate dateWithTimeIntervalSince1970:946684800] endDate:NSDate.date];
+        UICalendarSelectionSingleDate *sel = [[UICalendarSelectionSingleDate alloc] initWithDelegate:self];
+        if (self.selected) {
+            sel.selectedDate = [greg components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:self.selected];
+            cv.visibleDateComponents = sel.selectedDate;
+        }
+        cv.selectionBehavior = sel;
+        calView = cv;
+    } else {
+        self.picker = [UIDatePicker new];
+        self.picker.datePickerMode = UIDatePickerModeDate;
+        self.picker.preferredDatePickerStyle = UIDatePickerStyleInline;
+        self.picker.maximumDate = NSDate.date;
+        self.picker.locale = greg.locale;
+        self.picker.tintColor = UIColor.systemGreenColor;
+        if (self.selected) self.picker.date = self.selected;
+        calView = self.picker;
+    }
+
+    UIButtonConfiguration *(^cfg)(NSString *, UIColor *) = ^UIButtonConfiguration *(NSString *t, UIColor *c) {
+        UIButtonConfiguration *x = [UIButtonConfiguration tintedButtonConfiguration];
+        x.title = t;
+        x.baseForegroundColor = c;
+        x.baseBackgroundColor = c;
+        x.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        return x;
+    };
+    NSMutableArray *btns = [NSMutableArray array];
+    __weak typeof(self) ws = self;
+    [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Hôm nay", UIColor.systemGreenColor)
+                                        primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:NSDate.date]; }]]];
+    if (self.picker) {
+        [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Xem ngày này", UIColor.systemGreenColor)
+                                            primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:ws.picker.date]; }]]];
+    }
+    if (self.filtering) {
+        [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Bỏ lọc ngày", UIColor.systemRedColor)
+                                            primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:nil]; }]]];
+    }
+    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:btns];
+    bar.spacing = 10;
+    bar.distribution = UIStackViewDistributionFillEqually;
+
+    UILabel *hint = [UILabel new];
+    hint.text = @"Ngày có chấm xanh là ngày có cuộc gọi (trong phần lịch sử đang tải).";
+    hint.font = [UIFont systemFontOfSize:12];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.numberOfLines = 0;
+    hint.textAlignment = NSTextAlignmentCenter;
+
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[title, calView, hint, bar]];
+    st.axis = UILayoutConstraintAxisVertical;
+    st.spacing = 12;
+    st.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:st];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [st.topAnchor constraintEqualToAnchor:g.topAnchor constant:18],
+        [st.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
+        [st.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
+        [bar.heightAnchor constraintEqualToConstant:40],
+    ]];
+}
+
+- (void)pick:(NSDate *)day {
+    void (^cb)(NSDate *) = self.onPick;
+    [self dismissViewControllerAnimated:YES completion:^{ if (cb) cb(day); }];
+}
+
+- (UICalendarViewDecoration *)calendarView:(UICalendarView *)cv decorationForDateComponents:(NSDateComponents *)dc API_AVAILABLE(ios(16.0)) {
+    if ([self.daysWithCalls containsObject:QDDayKey(dc)])
+        return [UICalendarViewDecoration decorationWithColor:UIColor.systemGreenColor size:UICalendarViewDecorationSizeSmall];
+    return nil;
+}
+
+- (void)dateSelection:(UICalendarSelectionSingleDate *)selection didSelectDate:(NSDateComponents *)dc API_AVAILABLE(ios(16.0)) {
+    if (!dc) return;
+    NSDate *d = [NSCalendar.currentCalendar dateFromComponents:dc];
+    if (d) [self pick:d];
+}
+
+@end
+
 #pragma mark - Màn hình
 
 @interface RecentsViewController () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, CNContactPickerDelegate>
@@ -155,6 +275,8 @@ static NSString *foldVN(NSString *s) {
 @property (nonatomic, strong) NSArray<NSArray<QDCall *> *> *dayCalls;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *favorites;
 @property (nonatomic, assign) NSInteger pickingSlot;
+@property (nonatomic, strong) NSDate *filterDay;                  // nil = không lọc ngày
+@property (nonatomic, strong) NSArray<QDCall *> *dayRaw, *dayGrouped, *dayMerged;
 @end
 
 @implementation RecentsViewController
@@ -284,7 +406,7 @@ static NSString *foldVN(NSString *s) {
     b.accessibilityLabel = m ? @"Đang gộp theo số" : @"Gộp theo số";
     self.navigationItem.rightBarButtonItem = b;
     self.navigationItem.prompt = nil;
-    self.navigationItem.title = m ? @"Gần đây · gộp theo số" : @"Gần đây";
+    [self updateTitle];
 }
 
 - (void)toggleMerge {
@@ -295,10 +417,62 @@ static NSString *foldVN(NSString *s) {
     [self rebuild];
 }
 
+- (NSString *)dayText:(NSDate *)d {
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateFormat = @"dd/MM/yyyy";
+    return [f stringFromDate:d];
+}
+
+- (void)updateTitle {
+    BOOL m = [self merged];
+    if (self.filterDay) {
+        self.navigationItem.title = [NSString stringWithFormat:@"Ngày %@%@", [self dayText:self.filterDay], m ? @" · gộp" : @""];
+    } else {
+        self.navigationItem.title = m ? @"Gần đây · gộp theo số" : @"Gần đây";
+    }
+    UIBarButtonItem *calBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:self.filterDay ? @"calendar.circle.fill" : @"calendar"]
+                                                               style:UIBarButtonItemStylePlain target:self action:@selector(openCalendar)];
+    calBtn.tintColor = self.filterDay ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
+    calBtn.accessibilityLabel = @"Lịch";
+    self.navigationItem.leftBarButtonItem = calBtn;
+}
+
+- (void)openCalendar {
+    NSMutableSet *days = [NSMutableSet set];
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    for (QDCall *c in [QDStore shared].rawCalls) {
+        NSDateComponents *dc = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:c.date];
+        [days addObject:[NSString stringWithFormat:@"%04ld-%02ld-%02ld", (long)dc.year, (long)dc.month, (long)dc.day]];
+    }
+    QDCalendarSheet *sheet = [QDCalendarSheet new];
+    sheet.selected = self.filterDay;
+    sheet.filtering = self.filterDay != nil;
+    sheet.daysWithCalls = days;
+    __weak typeof(self) ws = self;
+    sheet.onPick = ^(NSDate *day) { [ws applyDay:day]; };
+    sheet.modalPresentationStyle = UIModalPresentationPageSheet;
+    UISheetPresentationController *sp = sheet.sheetPresentationController;
+    sp.detents = @[UISheetPresentationControllerDetent.largeDetent];
+    sp.prefersGrabberVisible = YES;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)applyDay:(NSDate *)day {
+    self.filterDay = day;
+    [self updateTitle];
+    if (!day) { self.dayRaw = self.dayGrouped = self.dayMerged = nil; [self rebuild]; return; }
+    [[QDStore shared] loadDay:day completion:^(NSArray *raw, NSArray *grouped, NSArray *merged) {
+        self.dayRaw = raw; self.dayGrouped = grouped; self.dayMerged = merged;
+        [self rebuild];
+        if (self.table.numberOfSections) [self.table scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0] atScrollPosition:UITableViewScrollPositionTop animated:NO];
+    }];
+}
+
 - (void)reloadData {
     [[QDStore shared] reloadWithCompletion:^{
         [self renderSlots];
-        [self rebuild];
+        if (self.filterDay) [self applyDay:self.filterDay];
+        else [self rebuild];
     }];
 }
 
@@ -337,7 +511,9 @@ static NSString *foldVN(NSString *s) {
 
     NSMutableArray *titles = [NSMutableArray array];
     NSMutableArray *groups = [NSMutableArray array];
-    for (QDCall *c in ([self merged] ? store.mergedCalls : store.calls)) {
+    NSArray<QDCall *> *source = self.filterDay ? ([self merged] ? self.dayMerged : self.dayGrouped)
+                                               : ([self merged] ? store.mergedCalls : store.calls);
+    for (QDCall *c in source) {
         if (![self call:c passesFilter:self.filter.selectedSegmentIndex]) continue;
         if (q.length) {
             BOOL hit = (c.name && [foldVN(c.name) containsString:q]) || (qDigits.length >= 3 && [c.number containsString:qDigits]);
@@ -354,7 +530,7 @@ static NSString *foldVN(NSString *s) {
     self.dayCalls = groups;
     [self.table reloadData];
 
-    if (store.historyError && !store.calls.count) {
+    if (!self.filterDay && store.historyError && !store.calls.count) {
         UILabel *l = [UILabel new];
         l.text = store.historyError;
         l.numberOfLines = 0;
@@ -363,7 +539,7 @@ static NSString *foldVN(NSString *s) {
         self.table.backgroundView = l;
     } else if (!titles.count) {
         UILabel *l = [UILabel new];
-        l.text = @"Không có cuộc gọi";
+        l.text = self.filterDay ? @"Không có cuộc gọi trong ngày này" : @"Không có cuộc gọi";
         l.textAlignment = NSTextAlignmentCenter;
         l.textColor = UIColor.secondaryLabelColor;
         self.table.backgroundView = l;
@@ -372,7 +548,9 @@ static NSString *foldVN(NSString *s) {
     }
     NSString *loaded = [NSString stringWithFormat:@"Đang hiển thị: %lu / %ld",
                         (unsigned long)store.rawCalls.count, (long)QDSettingHistoryLimit()];
-    self.statsLabel.text = loaded;   // đã bỏ thống kê phút gọi đi theo yêu cầu
+    self.statsLabel.text = self.filterDay
+        ? [NSString stringWithFormat:@"Ngày %@: %lu cuộc gọi", [self dayText:self.filterDay], (unsigned long)self.dayRaw.count]
+        : loaded;
 }
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)sc {
