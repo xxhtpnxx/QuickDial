@@ -263,12 +263,13 @@ typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, Q
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:   [self doCall]; break;
         case QDRowCarrier:  break;
-        case QDRowLabel:
+        case QDRowLabel: {
             QDAskLabel(self, self.number, ^{
                 [self updateSubLabel];
                 [self.tableView reloadData];
             });
             break;
+        }
         case QDRowZalo:     [self doZalo]; break;
         case QDRowZaloCopy:
             UIPasteboard.generalPasteboard.string = [@"https://" stringByAppendingString:[self zaloLink]];
