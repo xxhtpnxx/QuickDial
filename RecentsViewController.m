@@ -151,6 +151,8 @@ static NSString *foldVN(NSString *s) {
 @property (nonatomic, assign) BOOL filtering;
 @property (nonatomic, copy) void (^onPick)(NSDate *day);          // nil = bỏ lọc
 @property (nonatomic, strong) UIDatePicker *picker;               // iOS 15
+@property (nonatomic, strong) NSDate *pending;                    // ngày đang chọn, chờ xác nhận
+@property (nonatomic, strong) UIButton *confirmButton;
 @end
 
 @implementation QDCalendarSheet
@@ -182,10 +184,11 @@ static NSString *QDDayKey(NSDateComponents *c) {
         cv.delegate = self;
         cv.availableDateRange = [[NSDateInterval alloc] initWithStartDate:[NSDate dateWithTimeIntervalSince1970:946684800] endDate:NSDate.date];
         UICalendarSelectionSingleDate *sel = [[UICalendarSelectionSingleDate alloc] initWithDelegate:self];
-        if (self.selected) {
-            sel.selectedDate = [greg components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:self.selected];
-            cv.visibleDateComponents = sel.selectedDate;
-        }
+        NSDate *show = self.selected ?: NSDate.date;
+        NSDateComponents *dc = [greg components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:show];
+        if (self.selected) sel.selectedDate = dc;
+        cv.visibleDateComponents = dc;     // mở đúng tháng hiện tại / tháng đang lọc
+        self.pending = self.selected;
         cv.selectionBehavior = sel;
         calView = cv;
     } else {
@@ -196,6 +199,8 @@ static NSString *QDDayKey(NSDateComponents *c) {
         self.picker.locale = greg.locale;
         self.picker.tintColor = UIColor.systemGreenColor;
         if (self.selected) self.picker.date = self.selected;
+        __weak typeof(self) wself = self;
+        [self.picker addAction:[UIAction actionWithHandler:^(UIAction *a) { [wself updateConfirm]; }] forControlEvents:UIControlEventValueChanged];
         calView = self.picker;
     }
 
@@ -211,10 +216,6 @@ static NSString *QDDayKey(NSDateComponents *c) {
     __weak typeof(self) ws = self;
     [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Hôm nay", UIColor.systemGreenColor)
                                         primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:NSDate.date]; }]]];
-    if (self.picker) {
-        [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Xem ngày này", UIColor.systemGreenColor)
-                                            primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:ws.picker.date]; }]]];
-    }
     if (self.filtering) {
         [btns addObject:[UIButton buttonWithConfiguration:cfg(@"Bỏ lọc ngày", UIColor.systemRedColor)
                                             primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [ws pick:nil]; }]]];
@@ -224,13 +225,24 @@ static NSString *QDDayKey(NSDateComponents *c) {
     bar.distribution = UIStackViewDistributionFillEqually;
 
     UILabel *hint = [UILabel new];
-    hint.text = @"Ngày có chấm xanh là ngày có cuộc gọi (trong phần lịch sử đang tải).";
+    hint.text = @"Chạm vào một ngày rồi bấm Xác nhận. Ngày có chấm xanh là ngày có cuộc gọi.";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
     hint.textAlignment = NSTextAlignmentCenter;
 
-    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[title, calView, hint, bar]];
+    // Nút xác nhận: chọn ngày xong mới bấm để xem
+    UIButtonConfiguration *cc = [UIButtonConfiguration filledButtonConfiguration];
+    cc.baseBackgroundColor = UIColor.systemGreenColor;
+    cc.baseForegroundColor = UIColor.blackColor;
+    cc.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    self.confirmButton = [UIButton buttonWithConfiguration:cc primaryAction:[UIAction actionWithHandler:^(UIAction *a) {
+        NSDate *d = ws.picker ? ws.picker.date : ws.pending;
+        if (d) [ws pick:d];
+    }]];
+    [self updateConfirm];
+
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[title, calView, hint, bar, self.confirmButton]];
     st.axis = UILayoutConstraintAxisVertical;
     st.spacing = 12;
     st.translatesAutoresizingMaskIntoConstraints = NO;
@@ -241,7 +253,19 @@ static NSString *QDDayKey(NSDateComponents *c) {
         [st.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
         [st.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
         [bar.heightAnchor constraintEqualToConstant:40],
+        [self.confirmButton.heightAnchor constraintEqualToConstant:50],
     ]];
+}
+
+- (void)updateConfirm {
+    NSDate *d = self.picker ? self.picker.date : self.pending;
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateFormat = @"dd/MM/yyyy";
+    UIButtonConfiguration *c = self.confirmButton.configuration;
+    c.attributedTitle = [[NSAttributedString alloc] initWithString:d ? [NSString stringWithFormat:@"Xác nhận · Xem ngày %@", [f stringFromDate:d]] : @"Chọn một ngày trên lịch"
+                                                        attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold] }];
+    self.confirmButton.configuration = c;
+    self.confirmButton.enabled = (d != nil);
 }
 
 - (void)pick:(NSDate *)day {
@@ -258,7 +282,7 @@ static NSString *QDDayKey(NSDateComponents *c) {
 - (void)dateSelection:(UICalendarSelectionSingleDate *)selection didSelectDate:(NSDateComponents *)dc API_AVAILABLE(ios(16.0)) {
     if (!dc) return;
     NSDate *d = [NSCalendar.currentCalendar dateFromComponents:dc];
-    if (d) [self pick:d];
+    if (d) { self.pending = d; [self updateConfirm]; }   // chỉ chọn, chờ bấm Xác nhận
 }
 
 @end
