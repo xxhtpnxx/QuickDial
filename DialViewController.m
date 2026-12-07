@@ -172,6 +172,7 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) UIView *pasteView;
 @property (nonatomic, strong) UIButton *suggestButton;
 @property (nonatomic, copy) NSString *suggestNumber;
+@property (nonatomic, assign) BOOL waitingClip;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -401,23 +402,49 @@ static NSString *QDFirstPhoneIn(NSString *text) {
     return QDCleanNumber(found);
 }
 
+static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n, const void *obj, CFDictionaryRef info);
+
+// Nút Dán: nhờ tweak trong SpringBoard đọc bộ nhớ tạm (app bị iOS chặn đọc trực tiếp)
 - (void)pasteFromClipboard {
-    NSString *s = nil;
-    @try {
-        UIPasteboard *pb = UIPasteboard.generalPasteboard;
-        s = pb.string;
-        if (!s.length) for (NSString *x in pb.strings) if (x.length) { s = x; break; }
-        if (!s.length) {
-            NSURL *u = pb.URL;
-            if (u) s = [(u.resourceSpecifier ?: u.absoluteString) stringByRemovingPercentEncoding];
-        }
-    } @catch (NSException *e) { s = nil; }
+    static BOOL registered = NO;
+    if (!registered) {
+        registered = YES;
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self, QDClipReady,
+                                        CFSTR("com.tweak.quickdial/clip-ready"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    }
+    self.waitingClip = YES;
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/clip-request"), NULL, NULL, true);
 
-    NSString *num = QDFirstPhoneIn(s);
-    if (num.length) { [self applyPasted:num]; return; }
+    // Không có phản hồi sau 1 giây → thử đọc trực tiếp, cuối cùng là ô nhập tay
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!self.waitingClip) return;
+        self.waitingClip = NO;
+        NSString *direct = nil;
+        @try { direct = UIPasteboard.generalPasteboard.string; } @catch (NSException *e) {}
+        NSString *num = QDFirstPhoneIn(direct);
+        if (num.length) [self applyPasted:num];
+        else [self askPasteManually];
+    });
+}
 
-    // iOS có thể chặn app đọc thẳng bộ nhớ tạm → dùng ô nhập, dán bằng menu của iOS
-    [self askPasteManually];
+static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    DialViewController *vc = (__bridge DialViewController *)observer;
+    dispatch_async(dispatch_get_main_queue(), ^{ [vc clipArrived]; });
+}
+
+- (void)clipArrived {
+    if (!self.waitingClip) return;
+    self.waitingClip = NO;
+    CFStringRef domain = CFSTR("com.tweak.quickdial.clip");
+    CFPreferencesAppSynchronize(domain);
+    NSString *s = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("clip"), domain));
+    // Xoá ngay bản lưu tạm
+    CFPreferencesSetAppValue(CFSTR("clip"), NULL, domain);
+    CFPreferencesAppSynchronize(domain);
+
+    NSString *num = QDFirstPhoneIn([s isKindOfClass:NSString.class] ? s : nil);
+    if (num.length) [self applyPasted:num];
+    else QDFlash(self, @"Bộ nhớ tạm chưa có số điện thoại");
 }
 
 - (void)askPasteManually {
