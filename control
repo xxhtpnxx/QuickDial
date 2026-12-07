@@ -1,6 +1,6 @@
 Package: com.tweak.quickdial
 Name: Gọi nhanh
-Version: 1.6.1
+Version: 1.6.2
 Architecture: iphoneos-arm64
 Description: App bàn phím số và danh bạ tối giản ngoài màn hình chính: gõ số hoặc chọn danh bạ là gọi, hiện nhà mạng.
 Maintainer: you

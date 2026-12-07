@@ -371,7 +371,7 @@ static NSString *foldVN(NSString *s) {
     }
     NSString *loaded = [NSString stringWithFormat:@"Đang hiển thị %lu cuộc gọi (tối đa %ld)",
                         (unsigned long)store.rawCalls.count, (long)QDSettingHistoryLimit()];
-    self.statsLabel.text = store.monthStats ? [NSString stringWithFormat:@"%@\n%@", store.monthStats, loaded] : loaded;
+    self.statsLabel.text = loaded;   // đã bỏ thống kê phút gọi đi theo yêu cầu
 }
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)sc {
