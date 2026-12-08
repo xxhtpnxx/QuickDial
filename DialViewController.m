@@ -388,8 +388,6 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) UILabel *infoLabel;
 @property (nonatomic, strong) UIButton *deleteButton;
 @property (nonatomic, strong) UIView *pasteView;
-@property (nonatomic, strong) UIButton *lastPill, *contactPill;   // 2 icon tròn hai bên chỗ hiện số (luôn hiện)
-@property (nonatomic, strong) NSLayoutConstraint *lastPillX, *contactPillX;
 @property (nonatomic, strong) UIButton *suggestButton;
 @property (nonatomic, copy) NSString *suggestNumber;
 @property (nonatomic, assign) BOOL waitingClip;
@@ -596,31 +594,6 @@ static NSString *QDInitials(NSString *name) {
         [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
     ]];
 
-    // Hai icon tròn hai bên chỗ hiện số: Số vừa gọi (trái) · Danh bạ (phải) — luôn hiện, thẳng hàng 2 cột ô chức năng
-    UIButton *(^roundBtn)(NSString *, NSString *, UIColor *, SEL) = ^UIButton *(NSString *ax, NSString *sym, UIColor *c, SEL sel) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.image = [UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]];
-        cfg.baseForegroundColor = c;
-        cfg.contentInsets = NSDirectionalEdgeInsetsZero;
-        cfg.background.cornerRadius = 20;
-        cfg.background.strokeWidth = 1;
-        cfg.background.strokeColor = [c colorWithAlphaComponent:0.6];
-        cfg.background.backgroundColor = [c colorWithAlphaComponent:0.1];
-        UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-        b.accessibilityLabel = ax;
-        [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
-        b.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.view addSubview:b];
-        [b.widthAnchor constraintEqualToConstant:40].active = YES;
-        [b.heightAnchor constraintEqualToConstant:40].active = YES;
-        [b.centerYAnchor constraintEqualToAnchor:display.centerYAnchor].active = YES;
-        return b;
-    };
-    self.lastPill = roundBtn(@"Số vừa gọi", @"clock.arrow.circlepath", [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1], @selector(fillLastNumber));
-    self.contactPill = roundBtn(@"Danh bạ", @"person.crop.circle", UIColor.systemOrangeColor, @selector(pickContact));
-    self.lastPillX = [self.lastPill.centerXAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:36];
-    self.contactPillX = [self.contactPill.centerXAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-36];
-    self.lastPillX.active = self.contactPillX.active = YES;
 
     [self refresh];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
@@ -748,6 +721,10 @@ static NSString *QDInitials(NSString *name) {
     UIColor *(^hex)(NSInteger) = ^UIColor *(NSInteger v) {
         return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
     };
+    QDSideButton *lastCall = [QDSideButton buttonWithSymbol:@"clock.arrow.circlepath" title:@"Vừa gọi" color:hex(0x2BD9C9)];
+    QDSideButton *contacts = [QDSideButton buttonWithSymbol:@"person.crop.circle" title:@"Danh bạ" color:hex(0xFF9F0A)];
+    [lastCall addTarget:self action:@selector(fillLastNumber) forControlEvents:UIControlEventTouchUpInside];
+    [contacts addTarget:self action:@selector(pickContact) forControlEvents:UIControlEventTouchUpInside];
     QDSideButton *zalo = [QDSideButton buttonWithSymbol:@"message.circle" title:@"Zalo" color:hex(0x0A84FF)];
     QDSideButton *sms  = [QDSideButton buttonWithSymbol:@"message" title:@"Tin nhắn" color:hex(0x30D158)];
     QDSideButton *save = [QDSideButton buttonWithSymbol:@"person.crop.circle.badge.plus" title:@"Lưu DB" color:hex(0xFF9F0A)];
@@ -765,7 +742,7 @@ static NSString *QDInitials(NSString *name) {
     [redial addTarget:self action:@selector(sideRedial) forControlEvents:UIControlEventTouchUpInside];
     [copy addTarget:self action:@selector(sideCopy) forControlEvents:UIControlEventTouchUpInside];
     [label addTarget:self action:@selector(sideLabel) forControlEvents:UIControlEventTouchUpInside];
-    self.sideButtons = @[zalo, sms, save, lookup, redial, copy, label, rec];
+    self.sideButtons = @[lastCall, zalo, sms, save, lookup, contacts, redial, copy, label, rec];
     self.labelButton = label;
 
     UIStackView *(^col)(NSArray *) = ^UIStackView *(NSArray *bs) {
@@ -777,8 +754,8 @@ static NSString *QDInitials(NSString *name) {
         [self.view addSubview:st];
         return st;
     };
-    self.sideLeft = col(@[zalo, sms, save, lookup]);
-    self.sideRight = col(@[redial, copy, label, rec]);
+    self.sideLeft = col(@[lastCall, zalo, sms, save, lookup]);
+    self.sideRight = col(@[contacts, redial, copy, label, rec]);
     UIView *firstRow = rows.firstObject, *lastDigitRow = rows[3];
     // Nằm giữa khoảng trống hai bên phím số, trải dọc từ hàng 1 tới hàng 4
     UILayoutGuide *gl = [UILayoutGuide new], *gr = [UILayoutGuide new];
@@ -792,9 +769,9 @@ static NSString *QDInitials(NSString *name) {
         [gr.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [self.sideLeft.centerXAnchor constraintEqualToAnchor:gl.centerXAnchor],
         [self.sideRight.centerXAnchor constraintEqualToAnchor:gr.centerXAnchor],
-        [self.sideLeft.topAnchor constraintEqualToAnchor:firstRow.topAnchor constant:4],
+        [self.sideLeft.topAnchor constraintEqualToAnchor:self.displayStack.topAnchor constant:4],
         [self.sideLeft.bottomAnchor constraintEqualToAnchor:lastDigitRow.bottomAnchor constant:-4],
-        [self.sideRight.topAnchor constraintEqualToAnchor:firstRow.topAnchor constant:4],
+        [self.sideRight.topAnchor constraintEqualToAnchor:self.displayStack.topAnchor constant:4],
         [self.sideRight.bottomAnchor constraintEqualToAnchor:lastDigitRow.bottomAnchor constant:-4],
     ]];
     [self updateSideButtons];
@@ -1075,12 +1052,6 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    // 2 icon tròn thẳng cột với ô chức năng hai bên
-    if (self.sideLeft.window && self.sideRight.window) {
-        CGFloat lx = round(self.sideLeft.center.x), rx = round(self.sideRight.center.x - self.view.bounds.size.width);
-        if (lx > 20 && self.lastPillX.constant != lx) self.lastPillX.constant = lx;
-        if (rx < -20 && self.contactPillX.constant != rx) self.contactPillX.constant = rx;
-    }
     // Chiều ngang 8 số gần đây: thu vào giữa theo %
     CGFloat w = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32;
     CGFloat inset = 16 + floor(w * (1 - QDSettingChipWidth() / 100.0) / 2);
