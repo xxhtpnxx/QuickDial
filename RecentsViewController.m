@@ -443,6 +443,7 @@ static NSString *foldVN(NSString *s) {
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *favorites;
 @property (nonatomic, assign) NSInteger pickingSlot;
 @property (nonatomic, strong) NSDate *filterDay;                  // nil = không lọc ngày
+@property (nonatomic, strong) UIButton *dayBtn, *monthBtn, *yearBtn, *todayBtn, *clearDayBtn;
 @property (nonatomic, strong) NSArray<QDCall *> *dayRaw, *dayGrouped, *dayMerged;
 @end
 
@@ -508,7 +509,30 @@ static NSString *foldVN(NSString *s) {
     self.filter.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.filter];
 
+    // Chọn ngày nhanh: Ngày / Tháng / Năm mỗi thứ 1 ô
+    self.dayBtn = [self datePill];
+    self.monthBtn = [self datePill];
+    self.yearBtn = [self datePill];
+    self.todayBtn = [self datePill];
+    [self.todayBtn addTarget:self action:@selector(pickToday) forControlEvents:UIControlEventTouchUpInside];
+    self.clearDayBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.clearDayBtn setImage:[UIImage systemImageNamed:@"xmark.circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20]] forState:UIControlStateNormal];
+    self.clearDayBtn.tintColor = UIColor.secondaryLabelColor;
+    self.clearDayBtn.accessibilityLabel = @"Bỏ lọc ngày";
+    [self.clearDayBtn addTarget:self action:@selector(clearDay) forControlEvents:UIControlEventTouchUpInside];
+    [self.clearDayBtn.widthAnchor constraintEqualToConstant:30].active = YES;
+    UIStackView *dateRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.dayBtn, self.monthBtn, self.yearBtn, self.todayBtn, self.clearDayBtn]];
+    dateRow.spacing = 6;
+    dateRow.distribution = UIStackViewDistributionFill;
+    [self.monthBtn.widthAnchor constraintEqualToAnchor:self.dayBtn.widthAnchor].active = YES;
+    [self.yearBtn.widthAnchor constraintEqualToAnchor:self.dayBtn.widthAnchor multiplier:1.15].active = YES;
+    [self.todayBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    dateRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:dateRow];
+    [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
+
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    if (@available(iOS 15.0, *)) self.table.sectionHeaderTopPadding = 0;
     self.table.dataSource = self;
     self.table.delegate = self;
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
@@ -536,7 +560,10 @@ static NSString *foldVN(NSString *s) {
         [self.filter.topAnchor constraintEqualToAnchor:grid.bottomAnchor constant:12],
         [self.filter.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [self.filter.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [self.table.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:8],
+        [dateRow.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:8],
+        [dateRow.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [dateRow.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [self.table.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:6],
         [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.table.bottomAnchor constraintEqualToAnchor:statsBar.topAnchor],
@@ -550,6 +577,7 @@ static NSString *foldVN(NSString *s) {
     ]];
 
     [self renderSlots];
+    [self syncDateRow];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadData)
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged:)
@@ -612,6 +640,106 @@ static NSString *foldVN(NSString *s) {
     calBtn.tintColor = self.filterDay ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
     calBtn.accessibilityLabel = @"Lịch";
     self.navigationItem.leftBarButtonItem = calBtn;
+    [self syncDateRow];
+}
+
+#pragma mark - Ô chọn Ngày / Tháng / Năm
+
+- (UIButton *)datePill {
+    UIButtonConfiguration *cfg = [UIButtonConfiguration grayButtonConfiguration];
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleMedium;
+    cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 8, 4, 8);
+    UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+    b.titleLabel.adjustsFontSizeToFitWidth = YES;
+    return b;
+}
+
+- (void)setPill:(UIButton *)b text:(NSString *)t active:(BOOL)on {
+    UIButtonConfiguration *cfg = b.configuration;
+    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:on ? UIFontWeightSemibold : UIFontWeightRegular],
+        NSForegroundColorAttributeName: on ? UIColor.systemGreenColor : UIColor.secondaryLabelColor }];
+    cfg.baseBackgroundColor = on ? [UIColor.systemGreenColor colorWithAlphaComponent:0.16] : [UIColor colorWithWhite:0.16 alpha:1];
+    b.configuration = cfg;
+}
+
+- (NSDateComponents *)baseComps {
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    return [cal components:NSCalendarUnitDay | NSCalendarUnitMonth | NSCalendarUnitYear fromDate:self.filterDay ?: [NSDate date]];
+}
+
+- (void)applyComps:(NSDateComponents *)c {
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    NSDateComponents *first = [NSDateComponents new];
+    first.year = c.year; first.month = c.month; first.day = 1;
+    NSDate *m = [cal dateFromComponents:first];
+    NSInteger maxDay = [cal rangeOfUnit:NSCalendarUnitDay inUnit:NSCalendarUnitMonth forDate:m].length;
+    first.day = MIN(MAX(c.day, 1), maxDay);
+    NSDate *d = [cal dateFromComponents:first];
+    if (!d) return;
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    [self applyDay:[cal startOfDayForDate:d]];
+}
+
+- (void)syncDateRow {
+    if (!self.dayBtn) return;
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    NSDateComponents *c = [self baseComps];
+    BOOL on = self.filterDay != nil;
+    [self setPill:self.dayBtn text:on ? [NSString stringWithFormat:@"Ngày %02ld ▾", (long)c.day] : @"Ngày ▾" active:on];
+    [self setPill:self.monthBtn text:on ? [NSString stringWithFormat:@"Th %02ld ▾", (long)c.month] : @"Tháng ▾" active:on];
+    [self setPill:self.yearBtn text:on ? [NSString stringWithFormat:@"%ld ▾", (long)c.year] : @"Năm ▾" active:on];
+    BOOL isToday = on && [cal isDateInToday:self.filterDay];
+    [self setPill:self.todayBtn text:@"Hôm nay" active:isToday];
+    self.clearDayBtn.hidden = !on;
+
+    // Ngày: 1 → số ngày của tháng đang chọn
+    NSDateComponents *f = [NSDateComponents new];
+    f.year = c.year; f.month = c.month; f.day = 1;
+    NSInteger days = [cal rangeOfUnit:NSCalendarUnitDay inUnit:NSCalendarUnitMonth forDate:[cal dateFromComponents:f]].length;
+    __weak typeof(self) ws = self;
+    NSMutableArray *dItems = [NSMutableArray array];
+    for (NSInteger d = days; d >= 1; d--) {
+        UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"Ngày %ld", (long)d] image:nil identifier:nil handler:^(UIAction *x) {
+            NSDateComponents *b = [ws baseComps]; b.day = d; [ws applyComps:b];
+        }];
+        a.state = (on && d == c.day) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [dItems insertObject:a atIndex:0];
+    }
+    self.dayBtn.menu = [UIMenu menuWithTitle:@"Chọn ngày" children:dItems];
+    self.dayBtn.showsMenuAsPrimaryAction = YES;
+
+    NSMutableArray *mItems = [NSMutableArray array];
+    for (NSInteger m = 1; m <= 12; m++) {
+        UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"Tháng %ld", (long)m] image:nil identifier:nil handler:^(UIAction *x) {
+            NSDateComponents *b = [ws baseComps]; b.month = m; [ws applyComps:b];
+        }];
+        a.state = (on && m == c.month) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [mItems addObject:a];
+    }
+    self.monthBtn.menu = [UIMenu menuWithTitle:@"Chọn tháng" children:mItems];
+    self.monthBtn.showsMenuAsPrimaryAction = YES;
+
+    NSInteger thisYear = [cal component:NSCalendarUnitYear fromDate:[NSDate date]];
+    NSMutableArray *yItems = [NSMutableArray array];
+    for (NSInteger y = thisYear; y >= thisYear - 6; y--) {
+        UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"Năm %ld", (long)y] image:nil identifier:nil handler:^(UIAction *x) {
+            NSDateComponents *b = [ws baseComps]; b.year = y; [ws applyComps:b];
+        }];
+        a.state = (on && y == c.year) ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [yItems addObject:a];
+    }
+    self.yearBtn.menu = [UIMenu menuWithTitle:@"Chọn năm" children:yItems];
+    self.yearBtn.showsMenuAsPrimaryAction = YES;
+}
+
+- (void)pickToday {
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    [self applyDay:[NSCalendar.currentCalendar startOfDayForDate:[NSDate date]]];
+}
+
+- (void)clearDay {
+    [self applyDay:nil];
 }
 
 - (void)openCalendar {

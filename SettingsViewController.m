@@ -2,10 +2,12 @@
 
 #import "SettingsViewController.h"
 #import "QDSettings.h"
+#import "QDBackup.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecBackup, QDSecReset, QDSecCount };
 
-@interface SettingsViewController ()
+@interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
 @end
 
@@ -36,6 +38,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecFonts: return 2;
         case QDSecChips: return 5;
         case QDSecLayout: return 4;
+        case QDSecBackup: return 2;
         default:         return 1;
     }
 }
@@ -48,6 +51,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecChips: return @"Số gần đây ở bàn phím";
         case QDSecLayout: return @"Vị trí phía trên bàn phím";
         case QDSecHistory: return @"Lịch sử gần đây";
+        case QDSecBackup: return @"Sao lưu & khôi phục";
         default:         return nil;
     }
 }
@@ -57,6 +61,11 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
+    if (s == QDSecBackup) {
+        NSString *last = QDBackupList().firstObject;
+        return [NSString stringWithFormat:@"Lưu 10 số yêu thích, nhãn số lạ và toàn bộ cài đặt vào thư mục %@ (xem được bằng Filza).%@",
+                QDBackupFolder(), last ? [@"\nBản gần nhất: " stringByAppendingString:QDBackupDescribe(last)] : @""];
+    }
     if (s == QDSecReset) {
         NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
         return [NSString stringWithFormat:@"Phone Magic %@", v ?: @""];
@@ -189,6 +198,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             cell.accessoryView = b;
             return cell;
         }
+        case QDSecBackup: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.textLabel.text = ip.row == 0 ? @"Sao lưu ngay" : @"Khôi phục…";
+            cell.textLabel.textColor = UIColor.systemGreenColor;
+            cell.imageView.image = [UIImage systemImageNamed:ip.row == 0 ? @"square.and.arrow.down" : @"arrow.counterclockwise"];
+            cell.imageView.tintColor = UIColor.systemGreenColor;
+            return cell;
+        }
         default: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = @"Đặt lại mặc định";
@@ -204,10 +221,82 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecBackup) {
+        if (ip.row == 0) [self doBackupFrom:[tv cellForRowAtIndexPath:ip]];
+        else [self chooseRestoreFrom:[tv cellForRowAtIndexPath:ip]];
     } else if (ip.section == QDSecReset) {
         QDSettingsReset();
         [tv reloadData];
     }
 }
+
+#pragma mark - Sao lưu / khôi phục
+
+- (void)alert:(NSString *)title msg:(NSString *)msg {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)doBackupFrom:(UIView *)source {
+    NSString *err = nil;
+    NSString *path = QDBackupCreate(&err);
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecBackup] withRowAnimation:UITableViewRowAnimationNone];
+    if (!path) { [self alert:@"Sao lưu lỗi" msg:err]; return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Đã sao lưu"
+        message:[NSString stringWithFormat:@"%@\n\n%@", QDBackupDescribe(path), path] preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Gửi / lưu file ra ngoài…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        UIActivityViewController *av = [[UIActivityViewController alloc] initWithActivityItems:@[[NSURL fileURLWithPath:path]] applicationActivities:nil];
+        av.popoverPresentationController.sourceView = source ?: self.view;
+        [self presentViewController:av animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Xong" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)chooseRestoreFrom:(UIView *)source {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Khôi phục từ bản sao lưu"
+        message:@"Cài đặt hiện tại sẽ được thay bằng bản bạn chọn." preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *list = QDBackupList();
+    for (NSUInteger i = 0; i < MIN(list.count, (NSUInteger)6); i++) {
+        NSString *p = list[i];
+        [sheet addAction:[UIAlertAction actionWithTitle:QDBackupDescribe(p) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            [self confirmRestore:p];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Chọn file khác (Tệp)…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        UIDocumentPickerViewController *pk = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypePropertyList, UTTypeData] asCopy:YES];
+        pk.delegate = self;
+        [self presentViewController:pk animated:YES completion:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = source ?: self.view;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)confirmRestore:(NSString *)path {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Khôi phục?"
+        message:QDBackupDescribe(path) preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Khôi phục" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        NSString *msg = nil;
+        BOOL ok = QDBackupRestore(path, &msg);
+        [self.tableView reloadData];
+        [self alert:ok ? @"Xong" : @"Không khôi phục được" msg:msg];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *u = urls.firstObject;
+    if (!u) return;
+    BOOL scoped = [u startAccessingSecurityScopedResource];
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"restore.plist"];
+    [NSFileManager.defaultManager removeItemAtPath:tmp error:nil];
+    [NSFileManager.defaultManager copyItemAtURL:u toURL:[NSURL fileURLWithPath:tmp] error:nil];
+    if (scoped) [u stopAccessingSecurityScopedResource];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self confirmRestore:tmp]; });
+}
+
 
 @end
