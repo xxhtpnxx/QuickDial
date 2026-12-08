@@ -774,22 +774,29 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)updateSideButtons {
     BOOL has = self.number.length > 0;
-    for (QDSideButton *b in self.sideButtons) [b setAvailable:!b.needsNumber || has];
+    for (QDSideButton *b in self.sideButtons) [b setAvailable:YES];   // luôn sáng
+    (void)has;
     self.labelButton.lit = has && QDLabelFor(self.number) != nil;
 }
 
 - (NSString *)currentNumber { return [self.number copy]; }
 
-- (void)sideZalo { if (self.number.length) QDOpenZalo(self.currentNumber); }
+- (BOOL)needNumber {
+    if (self.number.length) return YES;
+    QDFlash(self, @"Gõ hoặc dán số trước");
+    return NO;
+}
+
+- (void)sideZalo { if ([self needNumber]) QDOpenZalo(self.currentNumber); }
 
 - (void)sideSMS {
-    if (!self.number.length) return;
+    if (![self needNumber]) return;
     NSURL *u = [NSURL URLWithString:[@"sms:" stringByAppendingString:QDNormalizeVN(self.currentNumber)]];
     [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
 }
 
 - (void)sideSave {
-    if (!self.number.length) return;
+    if (![self needNumber]) return;
     CNMutableContact *ct = [CNMutableContact new];
     ct.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile
                                                          value:[CNPhoneNumber phoneNumberWithStringValue:QDNormalizeVN(self.currentNumber)]]];
@@ -817,14 +824,14 @@ static NSString *QDInitials(NSString *name) {
 }
 
 - (void)sideCopy {
-    if (!self.number.length) return;
+    if (![self needNumber]) return;
     UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.currentNumber);
     QDFlash(self, [NSString stringWithFormat:@"Đã chép %@", QDFormatNumber(self.currentNumber)]);
 }
 
 // Tra số lạ: tìm Google cả dạng 0xxx, có cách và +84
 - (void)sideLookup {
-    if (!self.number.length) return;
+    if (![self needNumber]) return;
     NSString *n = QDNormalizeVN(self.currentNumber);
     NSMutableArray *forms = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"\"%@\"", n]];
     if (n.length == 10 && [n hasPrefix:@"0"]) {
@@ -838,7 +845,7 @@ static NSString *QDInitials(NSString *name) {
 
 // Ghi âm: danh sách bản ghi của số đang gõ (Ghi âm XS), chạm để nghe
 - (void)sideRecordings {
-    if (!self.number.length) return;
+    if (![self needNumber]) return;
     NSString *name = [[QDStore shared] nameForNumber:self.currentNumber] ?: QDLabelFor(self.currentNumber);
     QDPresentRecordingsForNumber(self, QDNormalizeVN(self.currentNumber), name ?: QDFormatNumber(self.currentNumber));
 }
