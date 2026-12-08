@@ -129,6 +129,9 @@ void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *numb
     [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         UIPasteboard.generalPasteboard.string = QDNormalizeVN(n);
     }]];
+    [a addAction:[UIAlertAction actionWithTitle:tag ? @"Sửa nhãn" : @"Gắn nhãn" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        QDAskLabel(from, n, nil);
+    }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
     UIView *sv = source ?: from.view;
     a.popoverPresentationController.sourceView = sv;
@@ -203,25 +206,7 @@ void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIV
     [from presentViewController:a animated:YES completion:nil];
 }
 
-void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void)) {
-    NSString *current = QDLabelFor(number);
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Nhãn cho %@", QDFormatNumber(QDNormalizeVN(number))]
-                                                               message:@"Chọn nhanh hoặc tự nhập" preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"Ví dụ: Shipper, Ngân hàng…";
-        tf.text = current;
-        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
-    }];
-    __weak UIAlertController *wa = a;
-    void (^save)(NSString *) = ^(NSString *l) { QDSetLabel(number, l); if (done) done(); };
-    [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { save(wa.textFields.firstObject.text); }]];
-    for (NSString *q in @[@"Shipper", @"Ngân hàng", @"Quảng cáo", @"Lừa đảo"]) {
-        [a addAction:[UIAlertAction actionWithTitle:q style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { save(q); }]];
-    }
-    if (current) [a addAction:[UIAlertAction actionWithTitle:@"Xoá nhãn" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { save(nil); }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
-    [from presentViewController:a animated:YES completion:nil];
-}
+// QDAskLabel: xem QDLabelSheet.m (bảng gắn nhãn kiểu mới)
 
 void QDOpenAppBundle(NSString *bundleId);
 static UIViewController *QDTopVC(void);

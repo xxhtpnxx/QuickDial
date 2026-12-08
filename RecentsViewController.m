@@ -746,6 +746,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged:)
                                                name:QDSettingsChangedNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self.table selector:@selector(reloadData)
+                                               name:QDLabelsChangedNotification object:nil];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -1079,8 +1081,16 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 - (QDCall *)callAt:(NSIndexPath *)ip { return self.dayCalls[ip.section][ip.row]; }
 
+// Số lạ đã gắn nhãn: hiện nhãn thay cho dãy số
+- (NSString *)labelTitleFor:(QDCall *)c {
+    if (c.name.length || !c.number.length || (c.app && !QDLooksLikePhone(c.number))) return nil;
+    return QDLabelFor(c.number);
+}
+
 - (NSString *)displayNameFor:(QDCall *)c {
     if (c.name.length) return c.name;
+    NSString *lab = [self labelTitleFor:c];
+    if (lab) return [@"🏷 " stringByAppendingString:lab];
     if (c.app && !QDLooksLikePhone(c.number)) return [NSString stringWithFormat:@"Người dùng %@", c.app];
     return c.number.length ? QDFormatNumber(c.number) : @"Số ẩn";
 }
@@ -1098,21 +1108,23 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     NSString *title = [self displayNameFor:c];
     if (c.count > 1) title = [title stringByAppendingFormat:@" (%ld)", (long)c.count];
     cell.title.text = title;
-    cell.title.textColor = colorForCall(c);   // tên/số cùng màu với chấm
+    BOOL labelTitle = [self labelTitleFor:c] != nil;
+    cell.title.textColor = labelTitle ? UIColor.systemPinkColor : colorForCall(c);   // tên/số cùng màu với chấm; nhãn màu hồng
 
     NSMutableArray *parts = [NSMutableArray array];
     BOOL appId = c.app && !QDLooksLikePhone(c.number);   // mã người dùng Zalo… không phải số điện thoại
-    if (c.name.length && !appId) [parts addObject:QDFormatNumber(c.number)];
+    BOOL showNum = (c.name.length || labelTitle) && !appId;
+    if (showNum) [parts addObject:QDFormatNumber(c.number)];
     NSString *carrier = appId ? nil : QDCarrierFor(c.number);
     if (carrier) [parts addObject:carrier];
     NSString *tag = QDLabelFor(c.number);
-    if (tag) [parts addObject:[@"#" stringByAppendingString:tag]];
+    if (tag && !labelTitle) [parts addObject:[@"#" stringByAppendingString:tag]];
     // Số điện thoại ở dòng phụ cũng mang màu theo loại cuộc gọi
     NSString *subText = parts.count ? [parts componentsJoinedByString:@" · "] : @" ";
     NSMutableAttributedString *sub = [[NSMutableAttributedString alloc] initWithString:subText attributes:@{
         NSForegroundColorAttributeName: UIColor.secondaryLabelColor,
     }];
-    if (c.name.length && c.number.length && !appId) {
+    if (showNum && c.number.length) {
         [sub addAttribute:NSForegroundColorAttributeName value:[colorForCall(c) colorWithAlphaComponent:0.85]
                     range:NSMakeRange(0, QDFormatNumber(c.number).length)];
     }
@@ -1226,7 +1238,11 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             done(YES);
         }];
     copy.backgroundColor = UIColor.systemGrayColor;
-    UISwipeActionsConfiguration *cfg = [UISwipeActionsConfiguration configurationWithActions:@[zalo, remind, copy]];
+    UIContextualAction *label = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"Nhãn"
+        handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) { QDAskLabel(self, c.number, nil); done(YES); }];
+    label.backgroundColor = UIColor.systemPinkColor;
+    label.image = [UIImage systemImageNamed:@"tag.fill"];
+    UISwipeActionsConfiguration *cfg = [UISwipeActionsConfiguration configurationWithActions:@[zalo, label, remind, copy]];
     cfg.performsFirstActionWithFullSwipe = NO;
     return cfg;
 }

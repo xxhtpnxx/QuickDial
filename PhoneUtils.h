@@ -13,7 +13,9 @@ void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *numb
 void QDSetLabel(NSString *number, NSString *label);   // ghi nhãn dùng chung với PhoneTurbo
 void QDFlash(UIViewController *from, NSString *msg);
 void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIView *source);
+/// Bảng gắn nhãn (chọn nhanh / tự gõ / xoá). Lưu xong gửi QDLabelsChangedNotification.
 void QDAskLabel(UIViewController *from, NSString *number, void (^done)(void));
+extern NSString *const QDLabelsChangedNotification;
 void QDDialVia(NSString *handle, NSString *providerId, NSInteger handleType);   // gọi lại qua Zalo/Messenger… như app Điện thoại
 BOOL QDLooksLikePhone(NSString *raw);       // có phải số điện thoại VN không (khác ID Zalo…)
 void QDOpenAppBundle(NSString *bundleId);

@@ -8,6 +8,7 @@
 #import "RecentsViewController.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
+#import <ContactsUI/ContactsUI.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -313,9 +314,74 @@ static NSString *QDInitials(NSString *name) {
 }
 @end
 
+#pragma mark - Ô chức năng hai bên bàn phím
+
+@interface QDSideButton : UIControl
+@property (nonatomic, strong) UIView *box;
+@property (nonatomic, strong) UIImageView *icon;
+@property (nonatomic, strong) UILabel *label;
+@property (nonatomic, strong) UIColor *color;
+@property (nonatomic) BOOL needsNumber;
+@property (nonatomic) BOOL lit;          // sáng lên (vd. số đã có nhãn)
++ (instancetype)buttonWithSymbol:(NSString *)sym title:(NSString *)title color:(UIColor *)c;
+- (void)setAvailable:(BOOL)on;
+@end
+
+@implementation QDSideButton
++ (instancetype)buttonWithSymbol:(NSString *)sym title:(NSString *)title color:(UIColor *)c {
+    QDSideButton *b = [QDSideButton new];
+    b.color = c;
+    b.box = [UIView new];
+    b.box.layer.cornerRadius = 10;
+    b.box.layer.borderWidth = 1;
+    b.box.userInteractionEnabled = NO;
+    b.icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]]];
+    b.icon.tintColor = c;
+    b.icon.contentMode = UIViewContentModeCenter;
+    b.label = [UILabel new];
+    b.label.text = title;
+    b.label.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+    b.label.textColor = [UIColor colorWithWhite:0.8 alpha:1];
+    b.label.textAlignment = NSTextAlignmentCenter;
+    b.label.adjustsFontSizeToFitWidth = YES;
+    b.label.minimumScaleFactor = 0.7;
+    for (UIView *v in @[b.box, b.icon, b.label]) { v.translatesAutoresizingMaskIntoConstraints = NO; v.userInteractionEnabled = NO; [b addSubview:v]; }
+    [NSLayoutConstraint activateConstraints:@[
+        [b.box.topAnchor constraintEqualToAnchor:b.topAnchor],
+        [b.box.centerXAnchor constraintEqualToAnchor:b.centerXAnchor],
+        [b.box.widthAnchor constraintEqualToConstant:38], [b.box.heightAnchor constraintEqualToConstant:38],
+        [b.icon.centerXAnchor constraintEqualToAnchor:b.box.centerXAnchor], [b.icon.centerYAnchor constraintEqualToAnchor:b.box.centerYAnchor],
+        [b.label.topAnchor constraintEqualToAnchor:b.box.bottomAnchor constant:3],
+        [b.label.leadingAnchor constraintEqualToAnchor:b.leadingAnchor], [b.label.trailingAnchor constraintEqualToAnchor:b.trailingAnchor],
+        [b.label.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
+        [b.widthAnchor constraintEqualToConstant:52],
+    ]];
+    [b setAvailable:YES];
+    return b;
+}
+- (void)restyle {
+    BOOL on = self.lit;
+    self.box.backgroundColor = [self.color colorWithAlphaComponent:on ? 0.3 : 0.1];
+    self.box.layer.borderColor = [self.color colorWithAlphaComponent:on ? 1 : 0.6].CGColor;
+    self.box.layer.shadowColor = self.color.CGColor;
+    self.box.layer.shadowOffset = CGSizeZero;
+    self.box.layer.shadowRadius = 6;
+    self.box.layer.shadowOpacity = on ? 0.8 : 0;
+}
+- (void)setLit:(BOOL)lit { _lit = lit; [self restyle]; }
+- (void)setAvailable:(BOOL)on {
+    self.alpha = on ? 1 : 0.35;
+    [self restyle];
+}
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    self.box.transform = h ? CGAffineTransformMakeScale(0.9, 0.9) : CGAffineTransformIdentity;
+}
+@end
+
 #pragma mark - Màn hình chính
 
-@interface DialViewController ()
+@interface DialViewController () <CNContactViewControllerDelegate>
 @property (nonatomic, strong) NSMutableString *number;
 @property (nonatomic, strong) UILabel *numberLabel;
 @property (nonatomic, strong) UILabel *infoLabel;
@@ -334,6 +400,9 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) NSLayoutConstraint *gridLeading, *gridTrailing;
 @property (nonatomic, strong) NSArray<UIView *> *gridRowViews;
 @property (nonatomic, strong) UIStackView *favGrid;
+@property (nonatomic, strong) UIStackView *sideLeft, *sideRight;
+@property (nonatomic, strong) NSArray<QDSideButton *> *sideButtons;
+@property (nonatomic, strong) QDSideButton *labelButton;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -527,6 +596,8 @@ static NSString *QDInitials(NSString *name) {
     [self refresh];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
                                                name:QDSettingsChangedNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(labelsChanged)
+                                               name:QDLabelsChangedNotification object:nil];
 
     if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
         [self.store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError *e) {}];
@@ -564,6 +635,8 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)buildPad {
     [self.padStack removeFromSuperview];
+    [self.sideLeft removeFromSuperview];
+    [self.sideRight removeFromSuperview];
     // Bàn phím
     NSArray *keys = @[@[@"1", @""], @[@"2", @"ABC"], @[@"3", @"DEF"],
                       @[@"4", @"GHI"], @[@"5", @"JKL"], @[@"6", @"MNO"],
@@ -638,7 +711,145 @@ static NSString *QDInitials(NSString *name) {
         [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
         [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-4],
     ]];
+    [self buildSideButtonsAlongside:rows];
 }
+
+// 6 ô chức năng: trái Zalo / Tin nhắn / Lưu DB, phải Gọi lại / Chép số / Nhãn
+- (void)buildSideButtonsAlongside:(NSArray<UIView *> *)rows {
+    UIColor *(^hex)(NSInteger) = ^UIColor *(NSInteger v) {
+        return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
+    };
+    QDSideButton *zalo = [QDSideButton buttonWithSymbol:@"message.circle" title:@"Zalo" color:hex(0x0A84FF)];
+    QDSideButton *sms  = [QDSideButton buttonWithSymbol:@"message" title:@"Tin nhắn" color:hex(0x30D158)];
+    QDSideButton *save = [QDSideButton buttonWithSymbol:@"person.crop.circle.badge.plus" title:@"Lưu DB" color:hex(0xFF9F0A)];
+    QDSideButton *redial = [QDSideButton buttonWithSymbol:@"phone.arrow.up.right" title:@"Gọi lại" color:hex(0x2BD9C9)];
+    QDSideButton *copy = [QDSideButton buttonWithSymbol:@"doc.on.doc" title:@"Chép số" color:hex(0xFFD60A)];
+    QDSideButton *label = [QDSideButton buttonWithSymbol:@"tag" title:@"Nhãn" color:hex(0xFF375F)];
+    zalo.needsNumber = sms.needsNumber = save.needsNumber = copy.needsNumber = YES;
+    [zalo addTarget:self action:@selector(sideZalo) forControlEvents:UIControlEventTouchUpInside];
+    [sms addTarget:self action:@selector(sideSMS) forControlEvents:UIControlEventTouchUpInside];
+    [save addTarget:self action:@selector(sideSave) forControlEvents:UIControlEventTouchUpInside];
+    [redial addTarget:self action:@selector(sideRedial) forControlEvents:UIControlEventTouchUpInside];
+    [copy addTarget:self action:@selector(sideCopy) forControlEvents:UIControlEventTouchUpInside];
+    [label addTarget:self action:@selector(sideLabel) forControlEvents:UIControlEventTouchUpInside];
+    self.sideButtons = @[zalo, sms, save, redial, copy, label];
+    self.labelButton = label;
+
+    UIStackView *(^col)(NSArray *) = ^UIStackView *(NSArray *bs) {
+        UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:bs];
+        st.axis = UILayoutConstraintAxisVertical;
+        st.distribution = UIStackViewDistributionEqualCentering;
+        st.alignment = UIStackViewAlignmentCenter;
+        st.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:st];
+        return st;
+    };
+    self.sideLeft = col(@[zalo, sms, save]);
+    self.sideRight = col(@[redial, copy, label]);
+    UIView *firstRow = rows.firstObject, *lastDigitRow = rows[3];
+    // Nằm giữa khoảng trống hai bên phím số, trải dọc từ hàng 1 tới hàng 4
+    UILayoutGuide *gl = [UILayoutGuide new], *gr = [UILayoutGuide new];
+    [self.view addLayoutGuide:gl];
+    [self.view addLayoutGuide:gr];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [gl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [gl.trailingAnchor constraintEqualToAnchor:firstRow.leadingAnchor],
+        [gr.leadingAnchor constraintEqualToAnchor:firstRow.trailingAnchor],
+        [gr.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.sideLeft.centerXAnchor constraintEqualToAnchor:gl.centerXAnchor],
+        [self.sideRight.centerXAnchor constraintEqualToAnchor:gr.centerXAnchor],
+        [self.sideLeft.topAnchor constraintEqualToAnchor:firstRow.topAnchor constant:4],
+        [self.sideLeft.bottomAnchor constraintEqualToAnchor:lastDigitRow.bottomAnchor constant:-4],
+        [self.sideRight.topAnchor constraintEqualToAnchor:firstRow.topAnchor constant:4],
+        [self.sideRight.bottomAnchor constraintEqualToAnchor:lastDigitRow.bottomAnchor constant:-4],
+    ]];
+    [self updateSideButtons];
+}
+
+- (void)updateSideButtons {
+    BOOL has = self.number.length > 0;
+    for (QDSideButton *b in self.sideButtons) [b setAvailable:!b.needsNumber || has];
+    self.labelButton.lit = has && QDLabelFor(self.number) != nil;
+}
+
+- (NSString *)currentNumber { return [self.number copy]; }
+
+- (void)sideZalo { if (self.number.length) QDOpenZalo(self.currentNumber); }
+
+- (void)sideSMS {
+    if (!self.number.length) return;
+    NSURL *u = [NSURL URLWithString:[@"sms:" stringByAppendingString:QDNormalizeVN(self.currentNumber)]];
+    [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+}
+
+- (void)sideSave {
+    if (!self.number.length) return;
+    CNMutableContact *ct = [CNMutableContact new];
+    ct.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile
+                                                         value:[CNPhoneNumber phoneNumberWithStringValue:QDNormalizeVN(self.currentNumber)]]];
+    NSString *tag = QDLabelFor(self.currentNumber);
+    if (tag) ct.givenName = tag;
+    CNContactViewController *vc = [CNContactViewController viewControllerForNewContact:ct];
+    vc.contactStore = self.store;
+    vc.delegate = self;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)contactViewController:(CNContactViewController *)vc didCompleteWithContact:(CNContact *)contact {
+    [vc dismissViewControllerAnimated:YES completion:^{
+        [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; }];
+    }];
+}
+
+- (void)sideRedial {
+    QDCall *last = [QDStore shared].rawCalls.firstObject;
+    if (!last.number.length) { QDFlash(self, @"Chưa có cuộc gọi nào"); return; }
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    QDDialVia(last.dialHandle ?: last.number, last.providerId, last.handleType);
+}
+
+- (void)sideCopy {
+    if (!self.number.length) return;
+    UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.currentNumber);
+    QDFlash(self, [NSString stringWithFormat:@"Đã chép %@", QDFormatNumber(self.currentNumber)]);
+}
+
+- (void)sideLabel {
+    __weak typeof(self) ws = self;
+    if (self.number.length) {
+        QDAskLabel(self, self.currentNumber, ^{ [ws refresh]; [ws refreshRecents]; });
+        return;
+    }
+    // Chưa gõ số → chọn trong các số lạ gọi gần đây
+    NSMutableArray<QDCall *> *picks = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    for (QDCall *c in [QDStore shared].rawCalls) {
+        if (c.name.length || !c.number.length || !QDLooksLikePhone(c.number) || [seen containsObject:c.number]) continue;
+        [seen addObject:c.number];
+        [picks addObject:c];
+        if (picks.count == 12) break;
+    }
+    if (!picks.count) { QDFlash(self, @"Không có số lạ nào gần đây"); return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Gắn nhãn cho số gần đây"
+        message:@"Các số lạ (chưa có trong danh bạ), mới nhất trước" preferredStyle:UIAlertControllerStyleActionSheet];
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateFormat = @"dd/MM HH:mm";
+    for (QDCall *c in picks) {
+        NSString *tag = QDLabelFor(c.number);
+        NSString *t = [NSString stringWithFormat:@"%@ · %@%@", QDFormatNumber(c.number), [f stringFromDate:c.date], tag ? [@"  🏷 " stringByAppendingString:tag] : @""];
+        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            QDAskLabel(ws, c.number, ^{ [ws refresh]; [ws refreshRecents]; });
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = self.labelButton;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)labelsChanged { [self refresh]; [self refreshRecents]; }
 
 - (void)settingsChanged {
     [self buildPad];
@@ -685,13 +896,15 @@ static NSString *QDInitials(NSString *name) {
         chip.handleType = c.handleType;
         chip.name = c.name;
         chip.dot.backgroundColor = col;
-        chip.nameLabel.text = c.name.length ? c.name : QDFormatNumber(c.number);
-        chip.nameLabel.textColor = col;
+        NSString *chipTag = (!c.name.length && QDLooksLikePhone(c.number)) ? QDLabelFor(c.number) : nil;
+        chip.nameLabel.text = c.name.length ? c.name : (chipTag ? [@"🏷 " stringByAppendingString:chipTag] : QDFormatNumber(c.number));
+        chip.nameLabel.textColor = chipTag ? UIColor.systemPinkColor : col;
         NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
         BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
         NSString *carrier = c.app ?: QDCarrierFor(c.number);
-        chip.subLabel.text = carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when;
+        chip.subLabel.text = chipTag ? [NSString stringWithFormat:@"%@ · %@", when, QDFormatNumber(c.number)]
+                                     : (carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when);
         chip.hidden = NO;
         chip.alpha = 1;
         chip.userInteractionEnabled = YES;
@@ -1008,6 +1221,7 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
 #pragma mark - Hiển thị
 
 - (void)refresh {
+    [self updateSideButtons];
     self.numberLabel.text = self.number.length ? QDFormatNumber(self.number) : @" ";
     // Không dùng hidden: stack view sẽ rút nút ra và làm lệch nút gọi
     BOOL empty = (self.number.length == 0);
