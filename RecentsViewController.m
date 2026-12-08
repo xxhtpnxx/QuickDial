@@ -97,6 +97,7 @@ static NSString *foldVN(NSString *s) {
 @property (nonatomic, strong) UILabel *time;
 @property (nonatomic, strong) UILabel *detail;
 @property (nonatomic, strong) UIButton *rec;      // ▶ nghe ghi âm (Ghi âm XS)
+@property (nonatomic, strong) NSLayoutConstraint *titleBeforeRec;   // bật khi có nút ▶
 @end
 
 @implementation QDCallCell
@@ -117,7 +118,7 @@ static NSString *foldVN(NSString *s) {
         _detail.font = [UIFont systemFontOfSize:13];
         _detail.textColor = UIColor.secondaryLabelColor;
         _detail.textAlignment = NSTextAlignmentRight;
-        _rec = QDRecPlayButton(20);
+        _rec = QDRecPlayButton(15);
         _rec.hidden = YES;
         for (UIView *v in @[_dot, _title, _sub, _time, _detail, _rec]) {
             v.translatesAutoresizingMaskIntoConstraints = NO;
@@ -141,11 +142,18 @@ static NSString *foldVN(NSString *s) {
             [_time.firstBaselineAnchor constraintEqualToAnchor:_title.firstBaselineAnchor],
             [_detail.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
             [_detail.firstBaselineAnchor constraintEqualToAnchor:_sub.firstBaselineAnchor],
-            [_rec.trailingAnchor constraintEqualToAnchor:_detail.leadingAnchor constant:-2],
-            [_rec.centerYAnchor constraintEqualToAnchor:_detail.centerYAnchor],
-            [_rec.widthAnchor constraintEqualToConstant:30], [_rec.heightAnchor constraintEqualToConstant:30],
+            // ▶ nhỏ, căn giữa theo chiều dọc của dòng, đứng trước cột giờ/thời lượng
+            [_rec.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [_rec.trailingAnchor constraintLessThanOrEqualToAnchor:_time.leadingAnchor constant:-6],
+            [_rec.trailingAnchor constraintLessThanOrEqualToAnchor:_detail.leadingAnchor constant:-6],
+            [_rec.widthAnchor constraintEqualToConstant:24], [_rec.heightAnchor constraintEqualToConstant:24],
             [_sub.trailingAnchor constraintLessThanOrEqualToAnchor:_rec.leadingAnchor constant:-4],
         ]];
+        NSLayoutConstraint *hug1 = [_rec.trailingAnchor constraintEqualToAnchor:_time.leadingAnchor constant:-6];
+        NSLayoutConstraint *hug2 = [_rec.trailingAnchor constraintEqualToAnchor:_detail.leadingAnchor constant:-6];
+        hug1.priority = 700; hug2.priority = 700;
+        hug1.active = hug2.active = YES;
+        _titleBeforeRec = [_title.trailingAnchor constraintLessThanOrEqualToAnchor:_rec.leadingAnchor constant:-4];
     }
     return self;
 }
@@ -806,6 +814,7 @@ static NSString *foldVN(NSString *s) {
     // ▶ nếu cuộc gọi có ghi âm trong Ghi âm XS
     NSDictionary *rec = [QDRecordings.shared recordForCall:c];
     cell.rec.hidden = !rec;
+    cell.titleBeforeRec.active = rec != nil;
     if (rec) {
         cell.rec.accessibilityIdentifier = rec[@"id"];
         QDRecUpdatePlayButton(cell.rec, rec);

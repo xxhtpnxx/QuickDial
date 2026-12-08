@@ -1,3 +1,4 @@
+#import <objc/runtime.h>
 #import "QDRecordings.h"
 #import "QDStore.h"
 #import <AVFoundation/AVFoundation.h>
@@ -147,6 +148,7 @@ void QDOpenRecordingInApp(NSDictionary *r) {
 UIButton *QDRecPlayButton(CGFloat size) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.frame = CGRectMake(0, 0, size + 10, size + 10);
+    objc_setAssociatedObject(b, "qdRecSize", @(size), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     b.tintColor = UIColor.systemBlueColor;
     return b;
 }
@@ -155,7 +157,8 @@ void QDRecUpdatePlayButton(UIButton *b, NSDictionary *r) {
     QDRecordings *R = QDRecordings.shared;
     BOOL active = [r[@"id"] isEqual:R.playingID];
     BOOL playing = active && R.isPlaying;
-    CGFloat size = b.bounds.size.height - 10;
+    NSNumber *fixed = objc_getAssociatedObject(b, "qdRecSize");
+    CGFloat size = fixed ? fixed.doubleValue : b.bounds.size.height - 10;
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightRegular];
     [b setImage:[UIImage systemImageNamed:playing ? @"pause.circle.fill" : (active ? @"play.circle.fill" : @"play.circle")
                         withConfiguration:cfg] forState:UIControlStateNormal];
