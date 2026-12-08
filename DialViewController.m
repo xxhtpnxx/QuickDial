@@ -382,12 +382,13 @@ static NSString *QDInitials(NSString *name) {
 
 #pragma mark - Màn hình chính
 
-@interface DialViewController () <CNContactViewControllerDelegate>
+@interface DialViewController () <CNContactViewControllerDelegate, CNContactPickerDelegate>
 @property (nonatomic, strong) NSMutableString *number;
 @property (nonatomic, strong) UILabel *numberLabel;
 @property (nonatomic, strong) UILabel *infoLabel;
 @property (nonatomic, strong) UIButton *deleteButton;
 @property (nonatomic, strong) UIView *pasteView;
+@property (nonatomic, strong) UIButton *lastPill, *contactPill;   // 2 nút hai bên Dán
 @property (nonatomic, strong) UIButton *suggestButton;
 @property (nonatomic, copy) NSString *suggestNumber;
 @property (nonatomic, assign) BOOL waitingClip;
@@ -592,6 +593,38 @@ static NSString *QDInitials(NSString *name) {
         [self.pasteView.centerYAnchor constraintEqualToAnchor:display.centerYAnchor],
         [self.pasteView.heightAnchor constraintEqualToConstant:30],
         [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
+    ]];
+
+    // Hai bên Dán: Số vừa gọi (trái) · Danh bạ (phải) — ẩn cùng Dán khi đang gõ số
+    UIButton *(^pill)(NSString *, NSString *, UIColor *, SEL) = ^UIButton *(NSString *title, NSString *sym, UIColor *c, SEL sel) {
+        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+        cfg.title = title;
+        cfg.image = [UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightMedium]];
+        cfg.imagePadding = 5;
+        cfg.baseForegroundColor = c;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 11, 4, 11);
+        cfg.background.cornerRadius = 15;
+        cfg.background.strokeWidth = 1;
+        cfg.background.strokeColor = [c colorWithAlphaComponent:0.6];
+        cfg.background.backgroundColor = [c colorWithAlphaComponent:0.1];
+        cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
+            NSMutableDictionary *m = [a mutableCopy]; m[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]; return m;
+        };
+        UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+        [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+        b.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:b];
+        return b;
+    };
+    self.lastPill = pill(@"Số vừa gọi", @"clock.arrow.circlepath", [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1], @selector(fillLastNumber));
+    self.contactPill = pill(@"Danh bạ", @"person.crop.circle", UIColor.systemOrangeColor, @selector(pickContact));
+    [NSLayoutConstraint activateConstraints:@[
+        [self.lastPill.centerYAnchor constraintEqualToAnchor:self.pasteView.centerYAnchor],
+        [self.lastPill.trailingAnchor constraintEqualToAnchor:self.pasteView.leadingAnchor constant:-8],
+        [self.lastPill.heightAnchor constraintEqualToConstant:30],
+        [self.contactPill.centerYAnchor constraintEqualToAnchor:self.pasteView.centerYAnchor],
+        [self.contactPill.leadingAnchor constraintEqualToAnchor:self.pasteView.trailingAnchor constant:8],
+        [self.contactPill.heightAnchor constraintEqualToConstant:30],
     ]];
 
     [self refresh];
@@ -848,6 +881,46 @@ static NSString *QDInitials(NSString *name) {
     if (![self needNumber]) return;
     NSString *name = [[QDStore shared] nameForNumber:self.currentNumber] ?: QDLabelFor(self.currentNumber);
     QDPresentRecordingsForNumber(self, QDNormalizeVN(self.currentNumber), name ?: QDFormatNumber(self.currentNumber));
+}
+
+#pragma mark - Hai nút cạnh Dán
+
+// Điền số của cuộc gọi gần nhất (bỏ qua ID Zalo… không phải số điện thoại)
+- (void)fillLastNumber {
+    NSString *n = nil;
+    for (QDCall *c in [QDStore shared].rawCalls) {
+        if (c.number.length && QDLooksLikePhone(c.number)) { n = c.number; break; }
+    }
+    if (!n) n = [NSUserDefaults.standardUserDefaults stringForKey:kLastNumberKey];
+    if (!n.length) { QDFlash(self, @"Chưa có cuộc gọi nào"); return; }
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    [self.number setString:QDNormalizeVN(n)];
+    [self refresh];
+}
+
+- (void)pickContact {
+    CNContactPickerViewController *p = [CNContactPickerViewController new];
+    p.delegate = self;
+    p.displayedPropertyKeys = @[CNContactPhoneNumbersKey];
+    p.predicateForEnablingContact = [NSPredicate predicateWithFormat:@"phoneNumbers.@count > 0"];
+    p.predicateForSelectionOfContact = [NSPredicate predicateWithFormat:@"phoneNumbers.@count == 1"];   // 1 số: chọn luôn; nhiều số: chọn số
+    p.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:p animated:YES completion:nil];
+}
+
+- (void)fillFromContactNumber:(NSString *)raw {
+    NSString *n = QDCleanNumber(raw);
+    if (!n.length) return;
+    [self.number setString:QDNormalizeVN(n)];
+    [self refresh];
+}
+
+- (void)contactPicker:(CNContactPickerViewController *)picker didSelectContact:(CNContact *)contact {
+    [self fillFromContactNumber:contact.phoneNumbers.firstObject.value.stringValue];
+}
+
+- (void)contactPicker:(CNContactPickerViewController *)picker didSelectContactProperty:(CNContactProperty *)prop {
+    if ([prop.value isKindOfClass:CNPhoneNumber.class]) [self fillFromContactNumber:((CNPhoneNumber *)prop.value).stringValue];
 }
 
 - (void)sideLabel {
@@ -1261,6 +1334,7 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
     self.deleteButton.alpha = empty ? 0 : 1;
     self.deleteButton.userInteractionEnabled = !empty;
     self.pasteView.hidden = !empty;
+    self.lastPill.hidden = self.contactPill.hidden = !empty;   // đang gõ số thì ẩn, không chèn lên số
 
     NSString *carrier = QDCarrierFor(self.number);
     NSString *tag = QDLabelFor(self.number);
