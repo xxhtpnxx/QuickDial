@@ -388,7 +388,8 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) UILabel *infoLabel;
 @property (nonatomic, strong) UIButton *deleteButton;
 @property (nonatomic, strong) UIView *pasteView;
-@property (nonatomic, strong) UIButton *lastPill, *contactPill;   // 2 nút hai bên Dán
+@property (nonatomic, strong) UIButton *lastPill, *contactPill;   // 2 icon tròn hai bên chỗ hiện số (luôn hiện)
+@property (nonatomic, strong) NSLayoutConstraint *lastPillX, *contactPillX;
 @property (nonatomic, strong) UIButton *suggestButton;
 @property (nonatomic, copy) NSString *suggestNumber;
 @property (nonatomic, assign) BOOL waitingClip;
@@ -470,8 +471,8 @@ static NSString *QDInitials(NSString *name) {
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
-        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
+        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:60],    // chừa chỗ 2 icon tròn hai bên
+        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-60],
     ]];
 
     // 10 số yêu thích: 2 hàng × 5 vòng tròn, chạm là gọi
@@ -595,37 +596,31 @@ static NSString *QDInitials(NSString *name) {
         [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
     ]];
 
-    // Hai bên Dán: Số vừa gọi (trái) · Danh bạ (phải) — ẩn cùng Dán khi đang gõ số
-    UIButton *(^pill)(NSString *, NSString *, UIColor *, SEL) = ^UIButton *(NSString *title, NSString *sym, UIColor *c, SEL sel) {
+    // Hai icon tròn hai bên chỗ hiện số: Số vừa gọi (trái) · Danh bạ (phải) — luôn hiện, thẳng hàng 2 cột ô chức năng
+    UIButton *(^roundBtn)(NSString *, NSString *, UIColor *, SEL) = ^UIButton *(NSString *ax, NSString *sym, UIColor *c, SEL sel) {
         UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.title = title;
-        cfg.image = [UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightMedium]];
-        cfg.imagePadding = 5;
+        cfg.image = [UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium]];
         cfg.baseForegroundColor = c;
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 11, 4, 11);
-        cfg.background.cornerRadius = 15;
+        cfg.contentInsets = NSDirectionalEdgeInsetsZero;
+        cfg.background.cornerRadius = 20;
         cfg.background.strokeWidth = 1;
         cfg.background.strokeColor = [c colorWithAlphaComponent:0.6];
         cfg.background.backgroundColor = [c colorWithAlphaComponent:0.1];
-        cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
-            NSMutableDictionary *m = [a mutableCopy]; m[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]; return m;
-        };
         UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+        b.accessibilityLabel = ax;
         [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
         b.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:b];
+        [b.widthAnchor constraintEqualToConstant:40].active = YES;
+        [b.heightAnchor constraintEqualToConstant:40].active = YES;
+        [b.centerYAnchor constraintEqualToAnchor:display.centerYAnchor].active = YES;
         return b;
     };
-    self.lastPill = pill(@"Số vừa gọi", @"clock.arrow.circlepath", [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1], @selector(fillLastNumber));
-    self.contactPill = pill(@"Danh bạ", @"person.crop.circle", UIColor.systemOrangeColor, @selector(pickContact));
-    [NSLayoutConstraint activateConstraints:@[
-        [self.lastPill.centerYAnchor constraintEqualToAnchor:self.pasteView.centerYAnchor],
-        [self.lastPill.trailingAnchor constraintEqualToAnchor:self.pasteView.leadingAnchor constant:-8],
-        [self.lastPill.heightAnchor constraintEqualToConstant:30],
-        [self.contactPill.centerYAnchor constraintEqualToAnchor:self.pasteView.centerYAnchor],
-        [self.contactPill.leadingAnchor constraintEqualToAnchor:self.pasteView.trailingAnchor constant:8],
-        [self.contactPill.heightAnchor constraintEqualToConstant:30],
-    ]];
+    self.lastPill = roundBtn(@"Số vừa gọi", @"clock.arrow.circlepath", [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1], @selector(fillLastNumber));
+    self.contactPill = roundBtn(@"Danh bạ", @"person.crop.circle", UIColor.systemOrangeColor, @selector(pickContact));
+    self.lastPillX = [self.lastPill.centerXAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:36];
+    self.contactPillX = [self.contactPill.centerXAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-36];
+    self.lastPillX.active = self.contactPillX.active = YES;
 
     [self refresh];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
@@ -1080,6 +1075,12 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    // 2 icon tròn thẳng cột với ô chức năng hai bên
+    if (self.sideLeft.window && self.sideRight.window) {
+        CGFloat lx = round(self.sideLeft.center.x), rx = round(self.sideRight.center.x - self.view.bounds.size.width);
+        if (lx > 20 && self.lastPillX.constant != lx) self.lastPillX.constant = lx;
+        if (rx < -20 && self.contactPillX.constant != rx) self.contactPillX.constant = rx;
+    }
     // Chiều ngang 8 số gần đây: thu vào giữa theo %
     CGFloat w = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32;
     CGFloat inset = 16 + floor(w * (1 - QDSettingChipWidth() / 100.0) / 2);
@@ -1334,7 +1335,6 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
     self.deleteButton.alpha = empty ? 0 : 1;
     self.deleteButton.userInteractionEnabled = !empty;
     self.pasteView.hidden = !empty;
-    self.lastPill.hidden = self.contactPill.hidden = !empty;   // đang gõ số thì ẩn, không chèn lên số
 
     NSString *carrier = QDCarrierFor(self.number);
     NSString *tag = QDLabelFor(self.number);
