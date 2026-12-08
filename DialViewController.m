@@ -333,6 +333,7 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) UIButton *summaryButton;
 @property (nonatomic, strong) NSLayoutConstraint *gridLeading, *gridTrailing;
 @property (nonatomic, strong) NSArray<UIView *> *gridRowViews;
+@property (nonatomic, strong) UIStackView *favGrid;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -426,6 +427,7 @@ static NSString *QDInitials(NSString *name) {
     favGrid.spacing = 6;
     favGrid.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:favGrid];
+    self.favGrid = favGrid;
 
     // Tóm tắt hôm nay — chạm mở tab Gần đây, lọc Nhỡ hôm nay
     UIButtonConfiguration *scfg = [UIButtonConfiguration filledButtonConfiguration];
@@ -819,7 +821,15 @@ static NSString *QDInitials(NSString *name) {
     QDPresentNumberMenu(self, f.name, f.number, f);
 }
 
+- (void)applyOffsets {
+    // Dịch từng cụm lên/xuống theo Cài đặt (transform: không làm xô lệch bố cục, chạm vẫn đúng chỗ)
+    self.favGrid.transform = CGAffineTransformMakeTranslation(0, QDSettingOffsetFavs());
+    self.summaryButton.transform = CGAffineTransformMakeTranslation(0, QDSettingOffsetSummary());
+    self.recentGrid.transform = CGAffineTransformMakeTranslation(0, QDSettingOffsetRecents());
+}
+
 - (void)updateSummary {
+    [self applyOffsets];
     NSCalendar *cal = NSCalendar.currentCalendar;
     NSInteger total = 0, missed = 0;
     for (QDCall *c in [QDStore shared].rawCalls) {
@@ -841,6 +851,8 @@ static NSString *QDInitials(NSString *name) {
         attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
     UIButtonConfiguration *cfg = self.summaryButton.configuration;
     cfg.attributedTitle = t;
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    cfg.background.cornerRadius = QDSettingSummaryRadius();
     self.summaryButton.configuration = cfg;
 }
 

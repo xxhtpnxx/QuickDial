@@ -19,6 +19,10 @@ CGFloat QDSettingChipHeight(void);       // % chiều dọc: 80–130, mặc đ�
 CGFloat QDSettingChipAlpha(void);        // % độ đậm nền: 0–100, mặc định 100
 CGFloat QDSettingChipRadius(void);       // bo tròn nền ô: 0–16, mặc định 10
 NSInteger QDSettingRecentCount(void);    // số ô gần đây ở bàn phím: 4 / 6 / 8, mặc định 6
+CGFloat QDSettingSummaryRadius(void);    // bo tròn ô "Hôm nay": 0–12, mặc định 12
+CGFloat QDSettingOffsetFavs(void);       // dịch lên/xuống (pt, âm = lên): -60…60
+CGFloat QDSettingOffsetSummary(void);
+CGFloat QDSettingOffsetRecents(void);
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);

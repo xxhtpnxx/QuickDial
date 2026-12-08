@@ -3,7 +3,7 @@
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecHistory, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecReset, QDSecCount };
 
 @interface SettingsViewController ()
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
         case QDSecChips: return 5;
+        case QDSecLayout: return 4;
         default:         return 1;
     }
 }
@@ -45,6 +46,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecKeys:  return @"Bàn phím";
         case QDSecFonts: return @"Cỡ chữ";
         case QDSecChips: return @"Số gần đây ở bàn phím";
+        case QDSecLayout: return @"Vị trí phía trên bàn phím";
         case QDSecHistory: return @"Lịch sử gần đây";
         default:         return nil;
     }
@@ -53,6 +55,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy phần số gần đây lên sát mép trên.";
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
+    if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecReset) {
         NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
@@ -158,6 +161,11 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             if (ip.row == 2) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
             if (ip.row == 3) return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
             return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+        case QDSecLayout:
+            if (ip.row == 0) return [self sliderCell:@"Bo tròn ô \"Hôm nay\"" key:@"set.summaryRadius" value:QDSettingSummaryRadius() min:0 max:12];
+            if (ip.row == 1) return [self sliderCell:@"10 số yêu thích ↕" key:@"set.offFavs" value:QDSettingOffsetFavs() min:-60 max:60];
+            if (ip.row == 2) return [self sliderCell:@"Ô \"Hôm nay\" ↕" key:@"set.offSummary" value:QDSettingOffsetSummary() min:-60 max:60];
+            return [self sliderCell:@"Số gần đây ↕" key:@"set.offRecents" value:QDSettingOffsetRecents() min:-60 max:60];
         case QDSecHistory: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
