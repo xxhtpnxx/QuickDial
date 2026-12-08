@@ -812,8 +812,9 @@ static NSString *foldVN(NSString *s) {
     cell.detail.textColor = UIColor.secondaryLabelColor;
 
     // ▶ nếu cuộc gọi có ghi âm trong Ghi âm XS
-    NSDictionary *rec = [QDRecordings.shared recordForCall:c];
-    cell.rec.hidden = !rec;
+    // Nút ▶ chỉ có trong trang chi tiết (bấm ⓘ), danh sách để gọn
+    NSDictionary *rec = nil;
+    cell.rec.hidden = YES;
     cell.titleBeforeRec.active = rec != nil;
     if (rec) {
         cell.rec.accessibilityIdentifier = rec[@"id"];

@@ -313,7 +313,7 @@ static const NSInteger kSecInfo = 1;
     if (!rec) { cell.accessoryView = nil; return; }
     UIButton *b = [cell.accessoryView isKindOfClass:UIButton.class] ? (UIButton *)cell.accessoryView : nil;
     if (!b) {
-        b = QDRecPlayButton(24);
+        b = QDRecPlayButton(17);
         [b addTarget:self action:@selector(recTapped:) forControlEvents:UIControlEventTouchUpInside];
         [b addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recLongPress:)]];
         cell.accessoryView = b;
