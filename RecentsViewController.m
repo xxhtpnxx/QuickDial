@@ -2,6 +2,7 @@
 
 #import "RecentsViewController.h"
 #import "QDStore.h"
+#import "QDRecordings.h"
 #import "PhoneUtils.h"
 #import "QDSettings.h"
 #import "CallDetailViewController.h"
@@ -95,6 +96,7 @@ static NSString *foldVN(NSString *s) {
 @property (nonatomic, strong) UILabel *sub;
 @property (nonatomic, strong) UILabel *time;
 @property (nonatomic, strong) UILabel *detail;
+@property (nonatomic, strong) UIButton *rec;      // ▶ nghe ghi âm (Ghi âm XS)
 @end
 
 @implementation QDCallCell
@@ -115,7 +117,9 @@ static NSString *foldVN(NSString *s) {
         _detail.font = [UIFont systemFontOfSize:13];
         _detail.textColor = UIColor.secondaryLabelColor;
         _detail.textAlignment = NSTextAlignmentRight;
-        for (UIView *v in @[_dot, _title, _sub, _time, _detail]) {
+        _rec = QDRecPlayButton(20);
+        _rec.hidden = YES;
+        for (UIView *v in @[_dot, _title, _sub, _time, _detail, _rec]) {
             v.translatesAutoresizingMaskIntoConstraints = NO;
             [self.contentView addSubview:v];
         }
@@ -137,6 +141,10 @@ static NSString *foldVN(NSString *s) {
             [_time.firstBaselineAnchor constraintEqualToAnchor:_title.firstBaselineAnchor],
             [_detail.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
             [_detail.firstBaselineAnchor constraintEqualToAnchor:_sub.firstBaselineAnchor],
+            [_rec.trailingAnchor constraintEqualToAnchor:_detail.leadingAnchor constant:-2],
+            [_rec.centerYAnchor constraintEqualToAnchor:_detail.centerYAnchor],
+            [_rec.widthAnchor constraintEqualToConstant:30], [_rec.heightAnchor constraintEqualToConstant:30],
+            [_sub.trailingAnchor constraintLessThanOrEqualToAnchor:_rec.leadingAnchor constant:-4],
         ]];
     }
     return self;
@@ -444,6 +452,11 @@ static NSString *foldVN(NSString *s) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    __weak typeof(self) wrec = self;
+    [NSNotificationCenter.defaultCenter addObserverForName:QDRecordingsChangedNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { [wrec recRefreshVisible]; }];
+    [NSNotificationCenter.defaultCenter addObserverForName:QDRecPlaybackNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { [wrec recRefreshVisible]; }];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     [self loadFavorites];
 
@@ -533,6 +546,11 @@ static NSString *foldVN(NSString *s) {
                                                name:UIApplicationDidBecomeActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontChanged:)
                                                name:QDSettingsChangedNotification object:nil];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [QDRecordings.shared stop];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -783,7 +801,52 @@ static NSString *foldVN(NSString *s) {
     cell.detail.text = c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, detail] : detail;
     cell.accessoryType = UITableViewCellAccessoryDetailButton;
     cell.tintColor = UIColor.systemGreenColor;
+    cell.detail.textColor = UIColor.secondaryLabelColor;
+
+    // ▶ nếu cuộc gọi có ghi âm trong Ghi âm XS
+    NSDictionary *rec = [QDRecordings.shared recordForCall:c];
+    cell.rec.hidden = !rec;
+    if (rec) {
+        cell.rec.accessibilityIdentifier = rec[@"id"];
+        QDRecUpdatePlayButton(cell.rec, rec);
+        if (!cell.rec.allTargets.count) {
+            [cell.rec addTarget:self action:@selector(recTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [cell.rec addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recLongPress:)]];
+        }
+        if ([rec[@"id"] isEqual:QDRecordings.shared.playingID]) {
+            QDRecordings *R = QDRecordings.shared;
+            cell.detail.text = [NSString stringWithFormat:@"%@ / %@", QDDurationText(R.currentTime), QDDurationText(R.duration)];
+            cell.detail.textColor = UIColor.systemOrangeColor;
+        } else {
+            cell.detail.textColor = UIColor.secondaryLabelColor;
+        }
+    }
     return cell;
+}
+
+#pragma mark - Ghi âm (Ghi âm XS)
+
+- (NSDictionary *)recForID:(NSString *)rid {
+    for (NSIndexPath *ip in self.tableView.indexPathsForVisibleRows) {
+        NSDictionary *r = [QDRecordings.shared recordForCall:[self callAt:ip]];
+        if ([r[@"id"] isEqual:rid]) return r;
+    }
+    return nil;
+}
+
+- (void)recTapped:(UIButton *)b {
+    [QDRecordings.shared togglePlay:[self recForID:b.accessibilityIdentifier] from:self];
+}
+
+- (void)recLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    NSDictionary *r = [self recForID:g.view.accessibilityIdentifier];
+    if (r) QDOpenRecordingInApp(r);
+}
+
+- (void)recRefreshVisible {
+    NSArray *ips = self.tableView.indexPathsForVisibleRows;
+    if (ips.count) [self.tableView reloadRowsAtIndexPaths:ips withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {

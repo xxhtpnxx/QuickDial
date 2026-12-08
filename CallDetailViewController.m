@@ -3,6 +3,8 @@
 #import "CallDetailViewController.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
+#import "QDRecordings.h"
+#import <objc/runtime.h>
 #import <ContactsUI/ContactsUI.h>
 
 static UIImage *dotImage(UIColor *c) {
@@ -285,6 +287,71 @@ static const NSInteger kSecInfo = 1;
 }
 - (void)doRemind:(UIView *)sender { QDAskReminder(self, self.number, [self displayName], sender); }
 
+#pragma mark - Ghi âm (Ghi âm XS)
+
+- (void)recObserve {
+    static char key;
+    if (objc_getAssociatedObject(self, &key)) return;
+    objc_setAssociatedObject(self, &key, @YES, OBJC_ASSOCIATION_RETAIN);
+    __weak typeof(self) ws = self;
+    [NSNotificationCenter.defaultCenter addObserverForName:QDRecordingsChangedNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { [ws.tableView reloadData]; }];
+    [NSNotificationCenter.defaultCenter addObserverForName:QDRecPlaybackNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { [ws recRefreshVisible]; }];
+}
+
+- (void)recRefreshVisible {
+    for (NSIndexPath *ip in self.tableView.indexPathsForVisibleRows) {
+        if (ip.section != kSecHistory || ip.row >= (NSInteger)self.history.count) continue;
+        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:ip];
+        [self recConfigure:cell call:self.history[ip.row]];
+    }
+}
+
+- (void)recConfigure:(UITableViewCell *)cell call:(QDCall *)c {
+    NSDictionary *rec = [QDRecordings.shared recordForCall:c];
+    if (!rec) { cell.accessoryView = nil; return; }
+    UIButton *b = [cell.accessoryView isKindOfClass:UIButton.class] ? (UIButton *)cell.accessoryView : nil;
+    if (!b) {
+        b = QDRecPlayButton(24);
+        [b addTarget:self action:@selector(recTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [b addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recLongPress:)]];
+        cell.accessoryView = b;
+    }
+    b.accessibilityIdentifier = rec[@"id"];
+    QDRecUpdatePlayButton(b, rec);
+    QDRecordings *R = QDRecordings.shared;
+    if ([rec[@"id"] isEqual:R.playingID]) {
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ / %@", QDDurationText(R.currentTime), QDDurationText(R.duration)];
+        cell.detailTextLabel.textColor = UIColor.systemOrangeColor;
+    }
+}
+
+- (NSDictionary *)recForButton:(UIView *)b {
+    for (QDCall *c in self.history) {
+        NSDictionary *r = [QDRecordings.shared recordForCall:c];
+        if ([r[@"id"] isEqual:b.accessibilityIdentifier]) return r;
+    }
+    return nil;
+}
+
+- (void)recTapped:(UIButton *)b {
+    [QDRecordings.shared togglePlay:[self recForButton:b] from:self];
+    [self.tableView reloadData];
+}
+
+- (void)recLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan) {
+        NSDictionary *r = [self recForButton:g.view];
+        if (r) QDOpenRecordingInApp(r);
+    }
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) [QDRecordings.shared stop];
+}
+
 #pragma mark - Bảng
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
@@ -316,6 +383,8 @@ static const NSInteger kSecInfo = 1;
         cell.detailTextLabel.text = d;
         cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        [self recObserve];
+        [self recConfigure:cell call:c];
         return cell;
     }
 
@@ -393,6 +462,11 @@ static const NSInteger kSecInfo = 1;
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == kSecHistory) {   // chạm dòng có ghi âm = nghe
+        NSDictionary *r = [QDRecordings.shared recordForCall:self.history[ip.row]];
+        if (r) { [QDRecordings.shared togglePlay:r from:self]; [tv reloadData]; }
+        return;
+    }
     if (ip.section != kSecInfo) return;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:   [self doCall]; break;

@@ -25,7 +25,21 @@ jobs:
           cp -R $HOME/sdks/iPhoneOS16*.sdk $HOME/theos/sdks/ || cp -R $HOME/sdks/*.sdk $HOME/theos/sdks/
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
       - name: Build .deb
-        run: gmake package FINALPACKAGE=1
+        run: |
+          set +e
+          gmake package FINALPACKAGE=1 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          exit $rc
+      - name: Push build log (ci-logs)
+        if: always()
+        run: |
+          mkdir -p /tmp/logs && cp build.log /tmp/logs/ 2>/dev/null || echo "no log" > /tmp/logs/build.log
+          echo "${{ job.status }} run=${{ github.run_number }} sha=${{ github.sha }}" > /tmp/logs/STATUS
+          cd /tmp/logs && git init -q -b ci-logs
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "log ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
       - uses: actions/upload-artifact@v4
         with:
           name: QuickDial-rootless
