@@ -6,7 +6,7 @@
 #import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
 @interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -41,6 +41,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecChips: return 5;
         case QDSecLayout: return 4;
         case QDSecColors: return 2;
+        case QDSecSearch: return 2;
         case QDSecBackup: return 2;
         case QDSecStorage: return 6;
         default:         return 1;
@@ -55,6 +56,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecChips: return @"Số gần đây ở bàn phím";
         case QDSecLayout: return @"Vị trí phía trên bàn phím";
         case QDSecColors: return @"Màu thanh lọc (tab Gần đây)";
+        case QDSecSearch: return @"Ô tìm kiếm (tab Gần đây)";
         case QDSecHistory: return @"Lịch sử gần đây";
         case QDSecBackup: return @"Sao lưu & khôi phục";
         case QDSecStorage: return @"Dung lượng";
@@ -178,6 +180,9 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             if (ip.row == 2) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
             if (ip.row == 3) return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
             return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+        case QDSecSearch:
+            if (ip.row == 0) return [self sliderCell:@"Chiều cao (pt)" key:@"set.searchHeight" value:QDSettingSearchHeight() min:20 max:40];
+            return [self sliderCell:@"Chiều ngang (%)" key:@"set.searchWidth" value:QDSettingSearchWidth() min:50 max:100];
         case QDSecColors: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;

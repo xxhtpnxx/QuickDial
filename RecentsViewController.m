@@ -511,12 +511,13 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 #pragma mark - Màn hình
 
-@interface RecentsViewController () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, CNContactPickerDelegate>
+@interface RecentsViewController () <UITableViewDataSource, UITableViewDelegate, CNContactPickerDelegate>
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) QDNeonSegment *filter;
 @property (nonatomic, strong) NSArray<QDFavSlot *> *slots;
 @property (nonatomic, strong) UILabel *statsLabel;
-@property (nonatomic, strong) UISearchController *search;
+@property (nonatomic, strong) UISearchTextField *searchField;
+@property (nonatomic, strong) NSLayoutConstraint *searchH, *searchW;
 @property (nonatomic, strong) NSArray<NSString *> *dayTitles;
 @property (nonatomic, strong) NSArray<NSArray<QDCall *> *> *dayCalls;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *favorites;
@@ -548,13 +549,15 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     [self loadFavorites];
 
-    self.search = [[UISearchController alloc] initWithSearchResultsController:nil];
-    self.search.searchResultsUpdater = self;
-    self.search.obscuresBackgroundDuringPresentation = NO;
-    self.search.searchBar.placeholder = @"Tìm tên hoặc số";
-    self.navigationItem.searchController = self.search;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
-    self.definesPresentationContext = YES;
+    // Ô tìm kiếm nằm sát danh sách (dưới hàng Ngày/Tháng/Năm), cỡ chỉnh trong Cài đặt
+    self.searchField = [UISearchTextField new];
+    self.searchField.placeholder = @"Tìm tên hoặc số";
+    self.searchField.returnKeyType = UIReturnKeySearch;
+    self.searchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.searchField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    [self.searchField addTarget:self action:@selector(rebuild) forControlEvents:UIControlEventEditingChanged];
+    [self.searchField addTarget:self action:@selector(searchDone) forControlEvents:UIControlEventEditingDidEndOnExit];
+    self.searchField.translatesAutoresizingMaskIntoConstraints = NO;
     [self updateMergeButton];
 
     // 10 ô tự chọn: 2 hàng × 5
@@ -612,10 +615,12 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     dateRow.distribution = UIStackViewDistributionFillEqually;
     dateRow.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:dateRow];
+    [self.view addSubview:self.searchField];
     [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     if (@available(iOS 15.0, *)) self.table.sectionHeaderTopPadding = 0;
+    self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.table.dataSource = self;
     self.table.delegate = self;
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
@@ -646,7 +651,9 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         [dateRow.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:8],
         [dateRow.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [dateRow.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [self.table.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:6],
+        [self.searchField.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:7],
+        [self.searchField.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [self.table.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:5],
         [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.table.bottomAnchor constraintEqualToAnchor:statsBar.topAnchor],
@@ -659,6 +666,10 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         [self.statsLabel.trailingAnchor constraintEqualToAnchor:statsBar.trailingAnchor constant:-16],
     ]];
 
+    self.searchH = [self.searchField.heightAnchor constraintEqualToConstant:28];
+    self.searchW = [self.searchField.widthAnchor constraintEqualToConstant:300];
+    self.searchH.active = self.searchW.active = YES;
+    [self applySearchSize];
     [self renderSlots];
     [self syncDateRow];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadData)
@@ -682,6 +693,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     if (!n.object || [n.object isEqual:@"set.historyLimit"]) [self reloadData];
     if (!n.object || [n.object isEqual:@"set.colorAll"]) [self.filter setColor:QDSettingColorAll() atIndex:0];
     if (!n.object || [n.object isEqual:@"set.colorToday"]) [self syncDateRow];
+    if (!n.object || [n.object hasPrefix:@"set.search"]) [self applySearchSize];
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
     [self.table reloadData];
 }
@@ -868,8 +880,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 - (void)showTodayMissed {
     [self loadViewIfNeeded];
-    self.search.searchBar.text = @"";
-    self.search.active = NO;
+    self.searchField.text = @"";
+    [self.searchField resignFirstResponder];
     self.filter.selectedSegmentIndex = 3;   // Nhỡ
     [self.navigationController popToRootViewControllerAnimated:NO];
     [self applyDay:[NSCalendar.currentCalendar startOfDayForDate:[NSDate date]]];
@@ -923,7 +935,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 - (void)rebuild {
     QDStore *store = [QDStore shared];
-    NSString *q = foldVN(self.search.searchBar.text ?: @"");
+    NSString *q = foldVN(self.searchField.text ?: @"");
     q = [q stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     NSString *qDigits = QDNormalizeVN(q);
 
@@ -971,8 +983,20 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         : loaded;
 }
 
-- (void)updateSearchResultsForSearchController:(UISearchController *)sc {
-    [self rebuild];
+- (void)searchDone { [self.searchField resignFirstResponder]; }
+
+- (void)applySearchSize {
+    CGFloat h = QDSettingSearchHeight();
+    self.searchH.constant = h;
+    self.searchField.font = [UIFont systemFontOfSize:MAX(11, round(h * 0.5))];
+    [self.view setNeedsLayout];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat full = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 24;
+    CGFloat w = round(full * QDSettingSearchWidth() / 100.0);
+    if (self.searchW && self.searchW.constant != w) self.searchW.constant = w;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.dayTitles.count; }

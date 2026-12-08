@@ -39,6 +39,8 @@ NSString *QDHexFromColor(UIColor *c) {
 }
 UIColor *QDSettingColorAll(void)   { return QDColorFromHex(get(@"set.colorAll"), [UIColor colorWithRed:1 green:0.839 blue:0.039 alpha:1]); }
 UIColor *QDSettingColorToday(void) { return QDColorFromHex(get(@"set.colorToday"), [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1]); }
+CGFloat QDSettingSearchHeight(void) { return round(clampF(get(@"set.searchHeight"), 28, 20, 40)); }
+CGFloat QDSettingSearchWidth(void)  { return round(clampF(get(@"set.searchWidth"), 100, 50, 100)); }
 
 NSInteger QDSettingHistoryLimit(void) {
     NSInteger v = [get(@"set.historyLimit") integerValue];
@@ -52,7 +54,7 @@ void QDSettingSet(NSString *key, id value) {
 }
 
 void QDSettingsReset(void) {
-    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha", @"set.chipRadius", @"set.recentCount", @"set.summaryRadius", @"set.offFavs", @"set.offSummary", @"set.offRecents", @"set.colorAll", @"set.colorToday"])
+    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha", @"set.chipRadius", @"set.recentCount", @"set.summaryRadius", @"set.offFavs", @"set.offSummary", @"set.offRecents", @"set.colorAll", @"set.colorToday", @"set.searchHeight", @"set.searchWidth"])
         [NSUserDefaults.standardUserDefaults removeObjectForKey:k];
     [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
 }

@@ -26,6 +26,8 @@ CGFloat QDSettingOffsetRecents(void);
 UIColor *QDSettingColorAll(void);       // màu mục "Tất cả" (mặc định vàng)
 UIColor *QDSettingColorToday(void);     // màu nút "Hôm nay" (mặc định xanh ngọc)
 NSString *QDHexFromColor(UIColor *c);
+CGFloat QDSettingSearchHeight(void);     // ô tìm kiếm tab Gần đây: 20–40pt, mặc định 28
+CGFloat QDSettingSearchWidth(void);      // % bề ngang: 50–100, mặc định 100
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);
