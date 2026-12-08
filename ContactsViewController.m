@@ -9,7 +9,9 @@
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *initials;
 @property (nonatomic, copy) NSString *section;
-@property (nonatomic, copy) NSString *searchKey;
+@property (nonatomic, copy) NSString *searchKey;   // tên + công ty + biệt danh + số, đã bỏ dấu
+@property (nonatomic, copy) NSString *nameKey;     // chỉ tên, đã bỏ dấu (để xếp hạng)
+@property (nonatomic, copy) NSString *numberKey;   // các số, nối bằng khoảng trắng
 @property (nonatomic, copy) NSArray<NSString *> *numbers;
 @end
 @implementation QDContact
@@ -19,6 +21,23 @@ static NSString *foldVN(NSString *s) {
     s = [s stringByReplacingOccurrencesOfString:@"Đ" withString:@"D"];
     s = [s stringByReplacingOccurrencesOfString:@"đ" withString:@"d"];
     return [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch | NSCaseInsensitiveSearch locale:nil];
+}
+
+// Bỏ dấu, chữ thường, mọi ký tự không phải chữ/số → khoảng trắng, gộp khoảng trắng.
+static NSString *searchNorm(NSString *s) {
+    if (!s.length) return @"";
+    NSString *f = [foldVN(s) lowercaseString];
+    NSMutableString *out = [NSMutableString stringWithCapacity:f.length + 2];
+    [out appendString:@" "];
+    BOOL space = YES;
+    NSCharacterSet *an = NSCharacterSet.alphanumericCharacterSet;
+    for (NSUInteger i = 0; i < f.length; i++) {
+        unichar c = [f characterAtIndex:i];
+        if ([an characterIsMember:c]) { [out appendFormat:@"%C", c]; space = NO; }
+        else if (!space) { [out appendString:@" "]; space = YES; }
+    }
+    if (!space) [out appendString:@" "];
+    return out;
 }
 
 static UIImage *initialsImage(NSString *initials, CGFloat size) {
@@ -96,6 +115,7 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray *keys = @[CNContactPhoneNumbersKey, CNContactGivenNameKey, CNContactFamilyNameKey,
+                          CNContactMiddleNameKey, CNContactNicknameKey, CNContactOrganizationNameKey,
                           [CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName]];
         CNContactFetchRequest *req = [[CNContactFetchRequest alloc] initWithKeysToFetch:keys];
         req.sortOrder = CNContactSortOrderUserDefault;
@@ -127,8 +147,11 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
             q.section = (ch >= 'A' && ch <= 'Z') ? first : @"#";
             NSMutableArray *normNums = [NSMutableArray array];
             for (NSString *n in q.numbers) [normNums addObject:QDNormalizeVN(n)];
-            q.searchKey = [[folded lowercaseString] stringByAppendingFormat:@" %@ %@",
-                           [q.numbers componentsJoinedByString:@" "], [normNums componentsJoinedByString:@" "]];
+            q.nameKey = searchNorm(q.name);
+            q.numberKey = [NSString stringWithFormat:@" %@ %@ ", [q.numbers componentsJoinedByString:@" "], [normNums componentsJoinedByString:@" "]];
+            NSString *extra = [NSString stringWithFormat:@"%@ %@ %@ %@ %@", c.givenName ?: @"", c.middleName ?: @"",
+                               c.familyName ?: @"", c.nickname ?: @"", c.organizationName ?: @""];
+            q.searchKey = [NSString stringWithFormat:@"%@%@%@", q.nameKey, searchNorm(extra), q.numberKey];
             [list addObject:q];
         }];
 
@@ -197,14 +220,37 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
 }
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)sc {
-    NSString *q = [foldVN(sc.searchBar.text ?: @"") lowercaseString];
-    q = [q stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    if (q.length) {
-        NSString *digits = QDCleanNumber(q);
-        NSMutableArray *out = [NSMutableArray array];
+    NSString *raw = sc.searchBar.text ?: @"";
+    NSString *qn = searchNorm(raw);                       // " 127 x phung khoang "
+    NSString *phrase = [qn stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if (phrase.length) {
+        NSArray *tokens = [phrase componentsSeparatedByString:@" "];
+        BOOL hasLetter = [raw rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet].location != NSNotFound;
+        NSString *digits = hasLetter ? nil : QDCleanNumber(raw);
+        NSString *digitsVN = digits.length ? QDNormalizeVN(digits) : nil;
+        NSMutableArray *scored = [NSMutableArray array];
         for (QDContact *c in self.all) {
-            if ([c.searchKey containsString:q] || (digits.length >= 3 && [c.searchKey containsString:digits])) [out addObject:c];
+            NSInteger score = -1;
+            if ([c.nameKey hasPrefix:[@" " stringByAppendingString:phrase]]) score = 0;          // tên bắt đầu bằng cụm gõ
+            else if ([c.nameKey containsString:phrase]) score = 1;                               // tên chứa nguyên cụm
+            else {
+                BOOL allName = YES, allAny = YES;
+                for (NSString *t in tokens) {
+                    if (![c.nameKey containsString:t]) allName = NO;
+                    if (![c.searchKey containsString:t]) { allAny = NO; break; }
+                }
+                if (allName) score = 2;                                                          // đủ các chữ, khác thứ tự
+                else if (allAny) score = 3;                                                      // khớp công ty/biệt danh/số
+            }
+            if (score < 0 && digits.length >= 3 &&
+                ([c.numberKey containsString:digits] || (digitsVN.length >= 3 && [c.numberKey containsString:digitsVN]))) score = 4;
+            if (score >= 0) [scored addObject:@[@(score), c]];
         }
+        [scored sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+            return [a[0] compare:b[0]];
+        }];
+        NSMutableArray *out = [NSMutableArray arrayWithCapacity:scored.count];
+        for (NSArray *e in scored) [out addObject:e[1]];
         self.filtered = out;
     } else {
         self.filtered = nil;

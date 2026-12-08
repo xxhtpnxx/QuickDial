@@ -827,7 +827,7 @@ static NSString *foldVN(NSString *s) {
 #pragma mark - Ghi âm (Ghi âm XS)
 
 - (NSDictionary *)recForID:(NSString *)rid {
-    for (NSIndexPath *ip in self.tableView.indexPathsForVisibleRows) {
+    for (NSIndexPath *ip in self.table.indexPathsForVisibleRows) {
         NSDictionary *r = [QDRecordings.shared recordForCall:[self callAt:ip]];
         if ([r[@"id"] isEqual:rid]) return r;
     }
@@ -845,8 +845,8 @@ static NSString *foldVN(NSString *s) {
 }
 
 - (void)recRefreshVisible {
-    NSArray *ips = self.tableView.indexPathsForVisibleRows;
-    if (ips.count) [self.tableView reloadRowsAtIndexPaths:ips withRowAnimation:UITableViewRowAnimationNone];
+    NSArray *ips = self.table.indexPathsForVisibleRows;
+    if (ips.count) [self.table reloadRowsAtIndexPaths:ips withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
