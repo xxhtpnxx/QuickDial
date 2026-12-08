@@ -78,13 +78,92 @@ static NSString *foldVN(NSString *s) {
             [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
             [_nameLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [_nameLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [_nameLabel.heightAnchor constraintEqualToConstant:15],   // cố định để tên không bị hàng dưới đè
         ]];
+        [_nameLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     }
     return self;
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
     self.alpha = h ? 0.5 : 1;
+}
+@end
+
+#pragma mark - Thanh lọc viền neon
+
+static void QDGlow(UIView *v, UIColor *c, BOOL on) {
+    v.layer.shadowColor = c.CGColor;
+    v.layer.shadowOffset = CGSizeZero;
+    v.layer.shadowRadius = on ? 6 : 0;
+    v.layer.shadowOpacity = on ? 0.85 : 0;
+}
+
+@interface QDNeonSegment : UIControl
+@property (nonatomic) NSInteger selectedSegmentIndex;
+@property (nonatomic, strong) NSArray<UIButton *> *buttons;
+@property (nonatomic, strong) NSArray<UIColor *> *colors;
+- (instancetype)initWithItems:(NSArray<NSString *> *)items;
+- (void)setColor:(UIColor *)c atIndex:(NSUInteger)i;
+@end
+
+@implementation QDNeonSegment
+- (instancetype)initWithItems:(NSArray<NSString *> *)items {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        NSMutableArray *bs = [NSMutableArray array];
+        for (NSUInteger i = 0; i < items.count; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            [b setTitle:items[i] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+            b.titleLabel.adjustsFontSizeToFitWidth = YES;
+            b.titleLabel.minimumScaleFactor = 0.75;
+            b.layer.cornerRadius = 5;
+            b.layer.borderWidth = 1;
+            b.tag = (NSInteger)i;
+            [b addTarget:self action:@selector(tap:) forControlEvents:UIControlEventTouchUpInside];
+            [bs addObject:b];
+        }
+        self.buttons = bs;
+        UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:bs];
+        st.distribution = UIStackViewDistributionFillEqually;
+        st.spacing = 5;
+        st.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:st];
+        [NSLayoutConstraint activateConstraints:@[
+            [st.topAnchor constraintEqualToAnchor:self.topAnchor], [st.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [st.leadingAnchor constraintEqualToAnchor:self.leadingAnchor], [st.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [self.heightAnchor constraintEqualToConstant:32],
+        ]];
+        NSMutableArray *cs = [NSMutableArray array];
+        for (NSUInteger i = 0; i < items.count; i++) [cs addObject:UIColor.whiteColor];
+        self.colors = cs;
+    }
+    return self;
+}
+- (void)setColor:(UIColor *)c atIndex:(NSUInteger)i {
+    NSMutableArray *cs = [self.colors mutableCopy];
+    if (i < cs.count) cs[i] = c;
+    self.colors = cs;
+    [self restyle];
+}
+- (void)setSelectedSegmentIndex:(NSInteger)i { _selectedSegmentIndex = i; [self restyle]; }
+- (void)tap:(UIButton *)b {
+    if (b.tag == self.selectedSegmentIndex) return;
+    [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    self.selectedSegmentIndex = b.tag;
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)restyle {
+    for (UIButton *b in self.buttons) {
+        UIColor *c = self.colors[b.tag];
+        BOOL on = b.tag == self.selectedSegmentIndex;
+        [b setTitleColor:c forState:UIControlStateNormal];
+        [b setTitleColor:[c colorWithAlphaComponent:0.5] forState:UIControlStateHighlighted];
+        b.titleLabel.font = [UIFont systemFontOfSize:14 weight:on ? UIFontWeightBold : UIFontWeightMedium];
+        b.layer.borderColor = [c colorWithAlphaComponent:on ? 1 : 0.45].CGColor;
+        b.backgroundColor = on ? [c colorWithAlphaComponent:0.18] : UIColor.clearColor;
+        QDGlow(b, c, on);
+    }
 }
 @end
 
@@ -434,7 +513,7 @@ static NSString *foldVN(NSString *s) {
 
 @interface RecentsViewController () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, CNContactPickerDelegate>
 @property (nonatomic, strong) UITableView *table;
-@property (nonatomic, strong) UISegmentedControl *filter;
+@property (nonatomic, strong) QDNeonSegment *filter;
 @property (nonatomic, strong) NSArray<QDFavSlot *> *slots;
 @property (nonatomic, strong) UILabel *statsLabel;
 @property (nonatomic, strong) UISearchController *search;
@@ -503,7 +582,12 @@ static NSString *foldVN(NSString *s) {
     grid.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:grid];
 
-    self.filter = [[UISegmentedControl alloc] initWithItems:@[@"Tất cả", @"Gọi đi", @"Gọi đến", @"Nhỡ", @"Qua app"]];
+    self.filter = [[QDNeonSegment alloc] initWithItems:@[@"Tất cả", @"Gọi đi", @"Gọi đến", @"Nhỡ", @"Qua app"]];
+    [self.filter setColor:QDSettingColorAll() atIndex:0];
+    [self.filter setColor:UIColor.systemBlueColor atIndex:1];
+    [self.filter setColor:UIColor.systemGreenColor atIndex:2];
+    [self.filter setColor:UIColor.systemRedColor atIndex:3];
+    [self.filter setColor:[UIColor colorWithRed:0.392 green:0.824 blue:1 alpha:1] atIndex:4];
     self.filter.selectedSegmentIndex = 0;
     [self.filter addTarget:self action:@selector(rebuild) forControlEvents:UIControlEventValueChanged];
     self.filter.translatesAutoresizingMaskIntoConstraints = NO;
@@ -514,19 +598,18 @@ static NSString *foldVN(NSString *s) {
     self.monthBtn = [self datePill];
     self.yearBtn = [self datePill];
     self.todayBtn = [self datePill];
-    [self.todayBtn addTarget:self action:@selector(pickToday) forControlEvents:UIControlEventTouchUpInside];
+    [self.todayBtn addTarget:self action:@selector(todayOrClear) forControlEvents:UIControlEventTouchUpInside];
     self.clearDayBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.clearDayBtn setImage:[UIImage systemImageNamed:@"xmark.circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20]] forState:UIControlStateNormal];
     self.clearDayBtn.tintColor = UIColor.secondaryLabelColor;
     self.clearDayBtn.accessibilityLabel = @"Bỏ lọc ngày";
     [self.clearDayBtn addTarget:self action:@selector(clearDay) forControlEvents:UIControlEventTouchUpInside];
     [self.clearDayBtn.widthAnchor constraintEqualToConstant:30].active = YES;
-    UIStackView *dateRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.dayBtn, self.monthBtn, self.yearBtn, self.todayBtn, self.clearDayBtn]];
-    dateRow.spacing = 6;
-    dateRow.distribution = UIStackViewDistributionFill;
-    [self.monthBtn.widthAnchor constraintEqualToAnchor:self.dayBtn.widthAnchor].active = YES;
-    [self.yearBtn.widthAnchor constraintEqualToAnchor:self.dayBtn.widthAnchor multiplier:1.15].active = YES;
-    [self.todayBtn setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    // 4 ô bằng nhau, thẳng hàng với thanh lọc phía trên (nút ✕ gộp vào ô "Hôm nay" khi đang lọc)
+    UIStackView *dateRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.dayBtn, self.monthBtn, self.yearBtn, self.todayBtn]];
+    dateRow.spacing = 5;
+    dateRow.alignment = UIStackViewAlignmentFill;
+    dateRow.distribution = UIStackViewDistributionFillEqually;
     dateRow.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:dateRow];
     [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
@@ -597,6 +680,8 @@ static NSString *foldVN(NSString *s) {
 
 - (void)fontChanged:(NSNotification *)n {
     if (!n.object || [n.object isEqual:@"set.historyLimit"]) [self reloadData];
+    if (!n.object || [n.object isEqual:@"set.colorAll"]) [self.filter setColor:QDSettingColorAll() atIndex:0];
+    if (!n.object || [n.object isEqual:@"set.colorToday"]) [self syncDateRow];
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
     [self.table reloadData];
 }
@@ -646,21 +731,38 @@ static NSString *foldVN(NSString *s) {
 #pragma mark - Ô chọn Ngày / Tháng / Năm
 
 - (UIButton *)datePill {
-    UIButtonConfiguration *cfg = [UIButtonConfiguration grayButtonConfiguration];
-    cfg.cornerStyle = UIButtonConfigurationCornerStyleMedium;
-    cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 8, 4, 8);
+    UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+    cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 6, 4, 6);
+    cfg.imagePadding = 3;
+    cfg.background.cornerRadius = 5;
+    cfg.titleAlignment = UIButtonConfigurationTitleAlignmentCenter;
+    cfg.background.strokeWidth = 1;
     UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
     b.titleLabel.adjustsFontSizeToFitWidth = YES;
     return b;
 }
 
+// Viền neon: mỗi ô một màu, sáng lên khi đang lọc
+- (UIColor *)pillColor:(UIButton *)b {
+    if (b == self.dayBtn)   return UIColor.systemOrangeColor;
+    if (b == self.monthBtn) return UIColor.systemPinkColor;
+    if (b == self.yearBtn)  return [UIColor colorWithRed:0.776 green:0.957 blue:0.196 alpha:1];
+    return QDSettingColorToday();
+}
+
 - (void)setPill:(UIButton *)b text:(NSString *)t active:(BOOL)on {
+    UIColor *c = [self pillColor:b];
     UIButtonConfiguration *cfg = b.configuration;
     cfg.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
-        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:on ? UIFontWeightSemibold : UIFontWeightRegular],
-        NSForegroundColorAttributeName: on ? UIColor.systemGreenColor : UIColor.secondaryLabelColor }];
-    cfg.baseBackgroundColor = on ? [UIColor.systemGreenColor colorWithAlphaComponent:0.16] : [UIColor colorWithWhite:0.16 alpha:1];
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:on ? UIFontWeightBold : UIFontWeightMedium],
+        NSForegroundColorAttributeName: c }];
+    if (b != self.todayBtn)
+        cfg.image = [UIImage systemImageNamed:@"calendar" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightMedium]];
+    cfg.baseForegroundColor = c;
+    cfg.background.strokeColor = [c colorWithAlphaComponent:on ? 1 : 0.55];
+    cfg.background.backgroundColor = on ? [c colorWithAlphaComponent:0.18] : UIColor.clearColor;
     b.configuration = cfg;
+    QDGlow(b, c, on);
 }
 
 - (NSDateComponents *)baseComps {
@@ -689,9 +791,7 @@ static NSString *foldVN(NSString *s) {
     [self setPill:self.dayBtn text:on ? [NSString stringWithFormat:@"Ngày %02ld ▾", (long)c.day] : @"Ngày ▾" active:on];
     [self setPill:self.monthBtn text:on ? [NSString stringWithFormat:@"Th %02ld ▾", (long)c.month] : @"Tháng ▾" active:on];
     [self setPill:self.yearBtn text:on ? [NSString stringWithFormat:@"%ld ▾", (long)c.year] : @"Năm ▾" active:on];
-    BOOL isToday = on && [cal isDateInToday:self.filterDay];
-    [self setPill:self.todayBtn text:@"Hôm nay" active:isToday];
-    self.clearDayBtn.hidden = !on;
+    [self setPill:self.todayBtn text:on ? @"✕ Bỏ lọc" : @"Hôm nay" active:on];
 
     // Ngày: 1 → số ngày của tháng đang chọn
     NSDateComponents *f = [NSDateComponents new];
@@ -731,6 +831,10 @@ static NSString *foldVN(NSString *s) {
     }
     self.yearBtn.menu = [UIMenu menuWithTitle:@"Chọn năm" children:yItems];
     self.yearBtn.showsMenuAsPrimaryAction = YES;
+}
+
+- (void)todayOrClear {
+    if (self.filterDay) [self clearDay]; else [self pickToday];
 }
 
 - (void)pickToday {

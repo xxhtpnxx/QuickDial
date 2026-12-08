@@ -26,6 +26,19 @@ CGFloat QDSettingSummaryRadius(void) { return round(clampF(get(@"set.summaryRadi
 CGFloat QDSettingOffsetFavs(void)    { return round(clampF(get(@"set.offFavs"), 0, -60, 60)); }
 CGFloat QDSettingOffsetSummary(void) { return round(clampF(get(@"set.offSummary"), 0, -60, 60)); }
 CGFloat QDSettingOffsetRecents(void) { return round(clampF(get(@"set.offRecents"), 0, -60, 60)); }
+static UIColor *QDColorFromHex(NSString *h, UIColor *def) {
+    if (![h isKindOfClass:NSString.class] || h.length != 7 || ![h hasPrefix:@"#"]) return def;
+    unsigned v = 0;
+    [[NSScanner scannerWithString:[h substringFromIndex:1]] scanHexInt:&v];
+    return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
+}
+NSString *QDHexFromColor(UIColor *c) {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return [NSString stringWithFormat:@"#%02X%02X%02X", (int)round(MAX(0, MIN(1, r)) * 255), (int)round(MAX(0, MIN(1, g)) * 255), (int)round(MAX(0, MIN(1, b)) * 255)];
+}
+UIColor *QDSettingColorAll(void)   { return QDColorFromHex(get(@"set.colorAll"), [UIColor colorWithRed:1 green:0.839 blue:0.039 alpha:1]); }
+UIColor *QDSettingColorToday(void) { return QDColorFromHex(get(@"set.colorToday"), [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1]); }
 
 NSInteger QDSettingHistoryLimit(void) {
     NSInteger v = [get(@"set.historyLimit") integerValue];
@@ -39,7 +52,7 @@ void QDSettingSet(NSString *key, id value) {
 }
 
 void QDSettingsReset(void) {
-    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha", @"set.chipRadius", @"set.recentCount", @"set.summaryRadius", @"set.offFavs", @"set.offSummary", @"set.offRecents"])
+    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha", @"set.chipRadius", @"set.recentCount", @"set.summaryRadius", @"set.offFavs", @"set.offSummary", @"set.offRecents", @"set.colorAll", @"set.colorToday"])
         [NSUserDefaults.standardUserDefaults removeObjectForKey:k];
     [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
 }

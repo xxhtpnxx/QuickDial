@@ -23,6 +23,9 @@ CGFloat QDSettingSummaryRadius(void);    // bo tròn ô "Hôm nay": 0–12, mặ
 CGFloat QDSettingOffsetFavs(void);       // dịch lên/xuống (pt, âm = lên): -60…60
 CGFloat QDSettingOffsetSummary(void);
 CGFloat QDSettingOffsetRecents(void);
+UIColor *QDSettingColorAll(void);       // màu mục "Tất cả" (mặc định vàng)
+UIColor *QDSettingColorToday(void);     // màu nút "Hôm nay" (mặc định xanh ngọc)
+NSString *QDHexFromColor(UIColor *c);
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);

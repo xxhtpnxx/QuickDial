@@ -6,7 +6,7 @@
 #import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
 @interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -40,6 +40,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecFonts: return 2;
         case QDSecChips: return 5;
         case QDSecLayout: return 4;
+        case QDSecColors: return 2;
         case QDSecBackup: return 2;
         case QDSecStorage: return 6;
         default:         return 1;
@@ -53,6 +54,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecFonts: return @"Cỡ chữ";
         case QDSecChips: return @"Số gần đây ở bàn phím";
         case QDSecLayout: return @"Vị trí phía trên bàn phím";
+        case QDSecColors: return @"Màu thanh lọc (tab Gần đây)";
         case QDSecHistory: return @"Lịch sử gần đây";
         case QDSecBackup: return @"Sao lưu & khôi phục";
         case QDSecStorage: return @"Dung lượng";
@@ -176,6 +178,21 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             if (ip.row == 2) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
             if (ip.row == 3) return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
             return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+        case QDSecColors: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = ip.row == 0 ? @"Mục \"Tất cả\"" : @"Nút \"Hôm nay\"";
+            UIColorWell *well = [[UIColorWell alloc] initWithFrame:CGRectMake(0, 0, 32, 32)];
+            well.supportsAlpha = NO;
+            well.selectedColor = ip.row == 0 ? QDSettingColorAll() : QDSettingColorToday();
+            NSString *key = ip.row == 0 ? @"set.colorAll" : @"set.colorToday";
+            [well addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                UIColor *c = ((UIColorWell *)a.sender).selectedColor;
+                if (c) QDSettingSet(key, QDHexFromColor(c));
+            }] forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = well;
+            return cell;
+        }
         case QDSecLayout:
             if (ip.row == 0) return [self sliderCell:@"Bo tròn ô \"Hôm nay\"" key:@"set.summaryRadius" value:QDSettingSummaryRadius() min:0 max:12];
             if (ip.row == 1) return [self sliderCell:@"10 số yêu thích ↕" key:@"set.offFavs" value:QDSettingOffsetFavs() min:-60 max:60];
