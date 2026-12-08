@@ -17,6 +17,11 @@ CGFloat QDSettingChipFont(void)    { return round(clampF(get(@"set.chipFont"), 1
 CGFloat QDSettingChipWidth(void)   { return round(clampF(get(@"set.chipWidth"), 100, 60, 100)); }
 CGFloat QDSettingChipHeight(void)  { return round(clampF(get(@"set.chipHeight"), 100, 80, 130)); }
 CGFloat QDSettingChipAlpha(void)   { return round(clampF(get(@"set.chipAlpha"), 100, 0, 100)); }
+CGFloat QDSettingChipRadius(void)  { return round(clampF(get(@"set.chipRadius"), 10, 0, 16)); }
+NSInteger QDSettingRecentCount(void) {
+    NSInteger v = [get(@"set.recentCount") integerValue];
+    return (v == 4 || v == 6 || v == 8) ? v : 6;
+}
 
 NSInteger QDSettingHistoryLimit(void) {
     NSInteger v = [get(@"set.historyLimit") integerValue];
@@ -30,7 +35,7 @@ void QDSettingSet(NSString *key, id value) {
 }
 
 void QDSettingsReset(void) {
-    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha"])
+    for (NSString *k in @[@"set.keyTheme", @"set.keySound", @"set.keyHaptic", @"set.keySize", @"set.recentsFont", @"set.chipFont", @"set.historyLimit", @"set.chipWidth", @"set.chipHeight", @"set.chipAlpha", @"set.chipRadius", @"set.recentCount"])
         [NSUserDefaults.standardUserDefaults removeObjectForKey:k];
     [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
 }

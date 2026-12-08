@@ -332,6 +332,7 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) NSArray<QDFavCircle *> *favCircles;
 @property (nonatomic, strong) UIButton *summaryButton;
 @property (nonatomic, strong) NSLayoutConstraint *gridLeading, *gridTrailing;
+@property (nonatomic, strong) NSArray<UIView *> *gridRowViews;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -437,7 +438,6 @@ static NSString *QDInitials(NSString *name) {
     [self.view addSubview:self.summaryButton];
 
     [NSLayoutConstraint activateConstraints:@[
-        [favGrid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:2],
         [favGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18],
         [favGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18],
         [self.summaryButton.topAnchor constraintEqualToAnchor:favGrid.bottomAnchor constant:6],
@@ -463,12 +463,14 @@ static NSString *QDInitials(NSString *name) {
         row.distribution = UIStackViewDistributionFillEqually;
         row.spacing = 6;
         NSLayoutConstraint *rh = [row.heightAnchor constraintEqualToConstant:28];
+        rh.priority = 999;
         rh.active = YES;
         if (!self.chipRowHeights) self.chipRowHeights = [NSMutableArray array];
         [self.chipRowHeights addObject:rh];
         [gridRows addObject:row];
     }
     self.recentChips = chips;
+    self.gridRowViews = gridRows;
     self.recentGrid = [[UIStackView alloc] initWithArrangedSubviews:gridRows];
     self.recentGrid.axis = UILayoutConstraintAxisVertical;
     self.recentGrid.spacing = 3;
@@ -476,8 +478,24 @@ static NSString *QDInitials(NSString *name) {
     [self.view addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
         // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
-        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-6],
-        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:self.summaryButton.bottomAnchor constant:6],
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-2],
+    ]];
+    // Bố cục gọn: khối trên bám xuống bàn phím, phần trống dư đẩy lên trên cùng;
+    // khoảng giữa "Hôm nay" và số gần đây chỉ giãn tối đa 12pt.
+    UILayoutGuide *topGap = [UILayoutGuide new], *midGap = [UILayoutGuide new];
+    [self.view addLayoutGuide:topGap];
+    [self.view addLayoutGuide:midGap];
+    NSLayoutConstraint *eq = [midGap.heightAnchor constraintEqualToAnchor:topGap.heightAnchor];
+    eq.priority = UILayoutPriorityDefaultLow;
+    [NSLayoutConstraint activateConstraints:@[
+        [topGap.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [topGap.bottomAnchor constraintEqualToAnchor:favGrid.topAnchor],
+        [topGap.heightAnchor constraintGreaterThanOrEqualToConstant:2],
+        [midGap.topAnchor constraintEqualToAnchor:self.summaryButton.bottomAnchor],
+        [midGap.bottomAnchor constraintEqualToAnchor:self.recentGrid.topAnchor],
+        [midGap.heightAnchor constraintGreaterThanOrEqualToConstant:6],
+        [midGap.heightAnchor constraintLessThanOrEqualToConstant:12],
+        eq,
     ]];
     self.gridLeading = [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16];
     self.gridTrailing = [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16];
@@ -499,7 +517,7 @@ static NSString *QDInitials(NSString *name) {
     [self.view addSubview:self.pasteView];
     [NSLayoutConstraint activateConstraints:@[
         [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
-        [self.pasteView.centerYAnchor constraintEqualToAnchor:self.numberLabel.centerYAnchor],
+        [self.pasteView.centerYAnchor constraintEqualToAnchor:display.centerYAnchor],
         [self.pasteView.heightAnchor constraintEqualToConstant:30],
         [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
     ]];
@@ -616,7 +634,7 @@ static NSString *QDInitials(NSString *name) {
     [NSLayoutConstraint activateConstraints:@[
         [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
-        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-12],
+        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-4],
     ]];
 }
 
@@ -634,7 +652,7 @@ static NSString *QDInitials(NSString *name) {
         if (!c.number.length || [seen containsObject:c.number]) continue;
         [seen addObject:c.number];
         [picked addObject:c];
-        if (picked.count == 8) break;
+        if ((NSInteger)picked.count == QDSettingRecentCount()) break;
     }
     static NSDateFormatter *today, *other;
     static dispatch_once_t once;
@@ -645,12 +663,16 @@ static NSString *QDInitials(NSString *name) {
     CGFloat cf = QDSettingChipFont();
     for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.2 * QDSettingChipHeight() / 100.0);
     UIColor *chipBg = [UIColor colorWithWhite:0.13 alpha:QDSettingChipAlpha() / 100.0];
+    NSInteger showRows = QDSettingRecentCount() / 2;
+    for (NSUInteger r = 0; r < self.gridRowViews.count; r++) self.gridRowViews[r].hidden = (NSInteger)r >= showRows;
+    CGFloat radius = QDSettingChipRadius();
     [self.view setNeedsLayout];
     for (NSUInteger i = 0; i < self.recentChips.count; i++) {
         QDRecentChip *chip = self.recentChips[i];
         chip.nameLabel.font = [UIFont systemFontOfSize:cf weight:UIFontWeightSemibold];
         chip.subLabel.font = [UIFont monospacedDigitSystemFontOfSize:round(cf * 0.77) weight:UIFontWeightRegular];
         chip.backgroundColor = chipBg;
+        chip.layer.cornerRadius = radius;
         if (i >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
         QDCall *c = picked[i];
         UIColor *col = QDKindColor(c);

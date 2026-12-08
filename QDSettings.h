@@ -17,6 +17,8 @@ CGFloat QDSettingChipFont(void);         // 10–16, mặc định 13
 CGFloat QDSettingChipWidth(void);        // % chiều ngang 8 số gần đây: 60–100, mặc định 100
 CGFloat QDSettingChipHeight(void);       // % chiều dọc: 80–130, mặc định 100
 CGFloat QDSettingChipAlpha(void);        // % độ đậm nền: 0–100, mặc định 100
+CGFloat QDSettingChipRadius(void);       // bo tròn nền ô: 0–16, mặc định 10
+NSInteger QDSettingRecentCount(void);    // số ô gần đây ở bàn phím: 4 / 6 / 8, mặc định 6
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);
