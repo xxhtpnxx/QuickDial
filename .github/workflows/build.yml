@@ -12,6 +12,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Linux: có máy ngay, kiểm tra lỗi biên dịch trong ~2 phút (log -> nhánh ci-logs-linux)
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      THEOS: ${{ github.workspace }}/theos
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: src }
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential fakeroot rsync curl perl zip unzip git xz-utils libplist-utils libtinfo6 libncurses6
+          for l in tinfo ncurses; do
+            src=$(ls /usr/lib/x86_64-linux-gnu/lib${l}.so.6* 2>/dev/null | head -1)
+            [ -n "$src" ] && sudo ln -sf "$src" /usr/lib/x86_64-linux-gnu/lib${l}.so.5
+          done
+          sudo curl -fsSL -o /usr/local/bin/ldid https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64
+          sudo chmod +x /usr/local/bin/ldid
+      - uses: actions/checkout@v4
+        with: { repository: theos/theos, path: theos, submodules: recursive }
+      - name: Cache toolchain + SDK
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            theos/toolchain
+            theos/sdks
+          key: theos-linux-16.5-v1
+      - name: Install iOS toolchain + SDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$THEOS/toolchain" "$THEOS/sdks"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$THEOS/toolchain"
+          git clone -q --depth 1 --filter=blob:none --no-checkout https://github.com/theos/sdks.git sdkrepo
+          cd sdkrepo && SDK=$(git ls-tree -d --name-only HEAD | grep -E '^iPhoneOS16\.[0-9.]+\.sdk$' | sort -V | tail -1)
+          git sparse-checkout set "$SDK" && git checkout -q && mv "$SDK" "$THEOS/sdks/"
+      - name: Compile check
+        working-directory: src
+        run: |
+          set +e
+          make package FINALPACKAGE=1 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          exit $rc
+      - name: Push log (ci-logs-linux)
+        if: always()
+        run: |
+          mkdir -p /tmp/logs && cp src/build.log /tmp/logs/ 2>/dev/null || echo "no log" > /tmp/logs/build.log
+          echo "${{ job.status }} run=${{ github.run_number }} sha=${{ github.sha }}" > /tmp/logs/STATUS
+          cd /tmp/logs && git init -q -b ci-logs-linux
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "log ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs-linux
+
   # macOS Intel: build đúng chuẩn arm64e cho tweak SpringBoard, thường ít phải chờ hơn máy chip M
   mac:
     runs-on: macos-15-intel
