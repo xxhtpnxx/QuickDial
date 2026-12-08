@@ -6,6 +6,7 @@
 #import "QDStore.h"
 #import "CallDetailViewController.h"
 #import "RecentsViewController.h"
+#import "QDRecordings.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
 #import <ContactsUI/ContactsUI.h>
@@ -725,14 +726,18 @@ static NSString *QDInitials(NSString *name) {
     QDSideButton *redial = [QDSideButton buttonWithSymbol:@"phone.arrow.up.right" title:@"Gọi lại" color:hex(0x2BD9C9)];
     QDSideButton *copy = [QDSideButton buttonWithSymbol:@"doc.on.doc" title:@"Chép số" color:hex(0xFFD60A)];
     QDSideButton *label = [QDSideButton buttonWithSymbol:@"tag" title:@"Nhãn" color:hex(0xFF375F)];
-    zalo.needsNumber = sms.needsNumber = save.needsNumber = copy.needsNumber = YES;
+    QDSideButton *lookup = [QDSideButton buttonWithSymbol:@"globe" title:@"Tra số" color:hex(0x64D2FF)];
+    QDSideButton *rec = [QDSideButton buttonWithSymbol:@"waveform" title:@"Ghi âm" color:hex(0xFF6961)];
+    zalo.needsNumber = sms.needsNumber = save.needsNumber = copy.needsNumber = lookup.needsNumber = rec.needsNumber = YES;
+    [lookup addTarget:self action:@selector(sideLookup) forControlEvents:UIControlEventTouchUpInside];
+    [rec addTarget:self action:@selector(sideRecordings) forControlEvents:UIControlEventTouchUpInside];
     [zalo addTarget:self action:@selector(sideZalo) forControlEvents:UIControlEventTouchUpInside];
     [sms addTarget:self action:@selector(sideSMS) forControlEvents:UIControlEventTouchUpInside];
     [save addTarget:self action:@selector(sideSave) forControlEvents:UIControlEventTouchUpInside];
     [redial addTarget:self action:@selector(sideRedial) forControlEvents:UIControlEventTouchUpInside];
     [copy addTarget:self action:@selector(sideCopy) forControlEvents:UIControlEventTouchUpInside];
     [label addTarget:self action:@selector(sideLabel) forControlEvents:UIControlEventTouchUpInside];
-    self.sideButtons = @[zalo, sms, save, redial, copy, label];
+    self.sideButtons = @[zalo, sms, save, lookup, redial, copy, label, rec];
     self.labelButton = label;
 
     UIStackView *(^col)(NSArray *) = ^UIStackView *(NSArray *bs) {
@@ -744,8 +749,8 @@ static NSString *QDInitials(NSString *name) {
         [self.view addSubview:st];
         return st;
     };
-    self.sideLeft = col(@[zalo, sms, save]);
-    self.sideRight = col(@[redial, copy, label]);
+    self.sideLeft = col(@[zalo, sms, save, lookup]);
+    self.sideRight = col(@[redial, copy, label, rec]);
     UIView *firstRow = rows.firstObject, *lastDigitRow = rows[3];
     // Nằm giữa khoảng trống hai bên phím số, trải dọc từ hàng 1 tới hàng 4
     UILayoutGuide *gl = [UILayoutGuide new], *gr = [UILayoutGuide new];
@@ -815,6 +820,27 @@ static NSString *QDInitials(NSString *name) {
     if (!self.number.length) return;
     UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.currentNumber);
     QDFlash(self, [NSString stringWithFormat:@"Đã chép %@", QDFormatNumber(self.currentNumber)]);
+}
+
+// Tra số lạ: tìm Google cả dạng 0xxx, có cách và +84
+- (void)sideLookup {
+    if (!self.number.length) return;
+    NSString *n = QDNormalizeVN(self.currentNumber);
+    NSMutableArray *forms = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"\"%@\"", n]];
+    if (n.length == 10 && [n hasPrefix:@"0"]) {
+        [forms addObject:[NSString stringWithFormat:@"\"%@\"", QDFormatNumber(n)]];
+        [forms addObject:[NSString stringWithFormat:@"\"+84%@\"", [n substringFromIndex:1]]];
+    }
+    NSURLComponents *u = [NSURLComponents componentsWithString:@"https://www.google.com/search"];
+    u.queryItems = @[[NSURLQueryItem queryItemWithName:@"q" value:[forms componentsJoinedByString:@" OR "]]];
+    [UIApplication.sharedApplication openURL:u.URL options:@{} completionHandler:nil];
+}
+
+// Ghi âm: danh sách bản ghi của số đang gõ (Ghi âm XS), chạm để nghe
+- (void)sideRecordings {
+    if (!self.number.length) return;
+    NSString *name = [[QDStore shared] nameForNumber:self.currentNumber] ?: QDLabelFor(self.currentNumber);
+    QDPresentRecordingsForNumber(self, QDNormalizeVN(self.currentNumber), name ?: QDFormatNumber(self.currentNumber));
 }
 
 - (void)sideLabel {

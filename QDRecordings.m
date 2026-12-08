@@ -91,6 +91,13 @@ static NSString *QDRecDigits(NSString *s) {
     return best;
 }
 
+- (NSArray<NSDictionary *> *)recordsForNumber:(NSString *)number {
+    [self refreshIfNeeded];
+    NSString *d = QDRecDigits(number);
+    NSArray *a = d.length >= 3 ? self.byKey[d] : (number.length ? self.byKey[number] : nil);
+    return [a ?: @[] sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *x, NSDictionary *y) { return [y[@"date"] compare:x[@"date"]]; }];
+}
+
 #pragma mark - Phát
 
 - (BOOL)isPlaying { return self.player.playing; }
@@ -163,4 +170,82 @@ void QDRecUpdatePlayButton(UIButton *b, NSDictionary *r) {
     [b setImage:[UIImage systemImageNamed:playing ? @"pause.circle.fill" : (active ? @"play.circle.fill" : @"play.circle")
                         withConfiguration:cfg] forState:UIControlStateNormal];
     b.tintColor = active ? UIColor.systemOrangeColor : UIColor.systemBlueColor;
+}
+
+#pragma mark - Bảng ghi âm theo số
+
+@interface QDRecListSheet : UITableViewController
+@property (nonatomic, copy) NSString *number;
+@property (nonatomic, copy) NSArray<NSDictionary *> *records;
+@end
+
+@implementation QDRecListSheet
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.tableView.rowHeight = 56;
+    [NSNotificationCenter.defaultCenter addObserver:self.tableView selector:@selector(reloadData) name:QDRecPlaybackNotification object:nil];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [[QDRecordings shared] stop];
+}
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self.tableView]; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.records.count; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s { return @"Chạm để nghe / tạm dừng. Vuốt trái để mở trong Ghi âm XS."; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    NSDictionary *r = self.records[ip.row];
+    static NSDateFormatter *f; static dispatch_once_t once;
+    dispatch_once(&once, ^{ f = [NSDateFormatter new]; f.dateFormat = @"dd/MM/yyyy HH:mm"; });
+    cell.textLabel.text = [f stringFromDate:r[@"date"]];
+    cell.textLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightMedium];
+    QDRecordings *R = [QDRecordings shared];
+    BOOL mine = [r[@"id"] isEqual:R.playingID];
+    double dur = mine && R.duration > 0 ? R.duration : [r[@"duration"] doubleValue];
+    NSString *(^mmss)(double) = ^NSString *(double t) { long s = (long)round(t); return [NSString stringWithFormat:@"%ld:%02ld", s / 60, s % 60]; };
+    cell.detailTextLabel.text = mine ? [NSString stringWithFormat:@"%@ / %@%@", mmss(R.currentTime), mmss(dur), R.isPlaying ? @"" : @" · tạm dừng"]
+                                     : (dur > 0 ? mmss(dur) : @" ");
+    cell.detailTextLabel.textColor = mine ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
+    cell.detailTextLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:(mine && R.isPlaying) ? @"pause.circle.fill" : @"play.circle"
+        withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:26]]];
+    iv.tintColor = mine ? UIColor.systemOrangeColor : UIColor.systemBlueColor;
+    cell.accessoryView = iv;
+    if ([r[@"starred"] boolValue]) { cell.imageView.image = [UIImage systemImageNamed:@"star.fill"]; cell.imageView.tintColor = UIColor.systemYellowColor; }
+    return cell;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    [[QDRecordings shared] togglePlay:self.records[ip.row] from:self];
+}
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tv trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)ip {
+    NSDictionary *r = self.records[ip.row];
+    UIContextualAction *open = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"Mở Ghi âm XS"
+        handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) { QDOpenRecordingInApp(r); done(YES); }];
+    open.backgroundColor = UIColor.systemIndigoColor;
+    return [UISwipeActionsConfiguration configurationWithActions:@[open]];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
+void QDPresentRecordingsForNumber(UIViewController *from, NSString *number, NSString *title) {
+    NSArray *recs = [[QDRecordings shared] recordsForNumber:number];
+    if (!recs.count) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Chưa có ghi âm"
+            message:@"Ghi âm XS chưa có bản ghi nào với số này." preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [from presentViewController:a animated:YES completion:nil];
+        return;
+    }
+    QDRecListSheet *s = [[QDRecListSheet alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    s.number = number;
+    s.records = recs;
+    s.navigationItem.title = [NSString stringWithFormat:@"Ghi âm · %@ (%lu)", title ?: number, (unsigned long)recs.count];
+    s.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:s action:@selector(close)];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:s];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    nav.sheetPresentationController.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
+    nav.sheetPresentationController.prefersGrabberVisible = YES;
+    [from presentViewController:nav animated:YES completion:nil];
 }
