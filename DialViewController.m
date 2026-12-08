@@ -5,6 +5,7 @@
 #import "QDSettings.h"
 #import "QDStore.h"
 #import "CallDetailViewController.h"
+#import "RecentsViewController.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <Contacts/Contacts.h>
 #import <objc/message.h>
@@ -251,6 +252,67 @@ static UIColor *QDKindColor(QDCall *c) {
     }
 }
 
+#pragma mark - Vòng tròn số yêu thích
+
+static NSString *QDInitials(NSString *name) {
+    if (!name.length) return @"?";
+    if ([name rangeOfCharacterFromSet:NSCharacterSet.letterCharacterSet].location == NSNotFound) {
+        NSString *d = QDNormalizeVN(name);
+        return [d substringFromIndex:d.length > 2 ? d.length - 2 : 0];
+    }
+    NSMutableString *ini = [NSMutableString string];
+    for (NSString *part in [name componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
+        if (part.length && ini.length < 2)
+            [ini appendString:[[part substringWithRange:[part rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString]];
+    }
+    return ini.length ? ini : @"?";
+}
+
+@interface QDFavCircle : UIControl
+@property (nonatomic, strong) UILabel *circle;
+@property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, copy) NSString *number;
+@property (nonatomic, copy) NSString *name;
+@end
+
+@implementation QDFavCircle
+- (instancetype)init {
+    if ((self = [super init])) {
+        _circle = [UILabel new];
+        _circle.textAlignment = NSTextAlignmentCenter;
+        _circle.layer.cornerRadius = 17;
+        _circle.layer.borderWidth = 1.5;
+        _circle.clipsToBounds = YES;
+        _circle.adjustsFontSizeToFitWidth = YES;
+        _circle.minimumScaleFactor = 0.6;
+        _nameLabel = [UILabel new];
+        _nameLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightRegular];
+        _nameLabel.textAlignment = NSTextAlignmentCenter;
+        _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        for (UIView *v in @[_circle, _nameLabel]) {
+            v.translatesAutoresizingMaskIntoConstraints = NO;
+            v.userInteractionEnabled = NO;
+            [self addSubview:v];
+        }
+        [NSLayoutConstraint activateConstraints:@[
+            [_circle.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_circle.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [_circle.widthAnchor constraintEqualToConstant:34],
+            [_circle.heightAnchor constraintEqualToConstant:34],
+            [_nameLabel.topAnchor constraintEqualToAnchor:_circle.bottomAnchor constant:2],
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_nameLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_nameLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        ]];
+    }
+    return self;
+}
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    self.alpha = h ? 0.5 : 1;
+}
+@end
+
 #pragma mark - Màn hình chính
 
 @interface DialViewController ()
@@ -267,6 +329,9 @@ static UIColor *QDKindColor(QDCall *c) {
 @property (nonatomic, strong) UIStackView *displayStack;
 @property (nonatomic, strong) UIStackView *padStack;
 @property (nonatomic, strong) NSMutableArray<NSLayoutConstraint *> *chipRowHeights;
+@property (nonatomic, strong) NSArray<QDFavCircle *> *favCircles;
+@property (nonatomic, strong) UIButton *summaryButton;
+@property (nonatomic, strong) NSLayoutConstraint *gridLeading, *gridTrailing;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
 @end
@@ -297,7 +362,7 @@ static UIColor *QDKindColor(QDCall *c) {
 
     // Số đang gõ
     self.numberLabel = [UILabel new];
-    self.numberLabel.font = [UIFont systemFontOfSize:40 weight:UIFontWeightRegular];
+    self.numberLabel.font = [UIFont systemFontOfSize:36 weight:UIFontWeightRegular];
     self.numberLabel.textAlignment = NSTextAlignmentCenter;
     self.numberLabel.adjustsFontSizeToFitWidth = YES;
     self.numberLabel.minimumScaleFactor = 0.5;
@@ -307,7 +372,7 @@ static UIColor *QDKindColor(QDCall *c) {
 
     // Nhà mạng / tên danh bạ
     self.infoLabel = [UILabel new];
-    self.infoLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
+    self.infoLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     self.infoLabel.textColor = UIColor.secondaryLabelColor;
     self.infoLabel.textAlignment = NSTextAlignmentCenter;
 
@@ -320,13 +385,13 @@ static UIColor *QDKindColor(QDCall *c) {
 
     UIStackView *display = [[UIStackView alloc] initWithArrangedSubviews:@[self.numberLabel, self.infoLabel, self.suggestButton]];
     display.axis = UILayoutConstraintAxisVertical;
-    display.spacing = 6;
+    display.spacing = 0;
     display.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:display];
     self.displayStack = display;
-    [self.numberLabel.heightAnchor constraintEqualToConstant:50].active = YES;
-    [self.infoLabel.heightAnchor constraintEqualToConstant:22].active = YES;
-    [self.suggestButton.heightAnchor constraintEqualToConstant:26].active = YES;
+    [self.numberLabel.heightAnchor constraintEqualToConstant:42].active = YES;
+    [self.infoLabel.heightAnchor constraintEqualToConstant:20].active = YES;
+    [self.suggestButton.heightAnchor constraintEqualToConstant:22].active = YES;
 
     [self buildPad];
 
@@ -334,6 +399,50 @@ static UIColor *QDKindColor(QDCall *c) {
     [NSLayoutConstraint activateConstraints:@[
         [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:24],
         [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24],
+    ]];
+
+    // 10 số yêu thích: 2 hàng × 5 vòng tròn, chạm là gọi
+    NSMutableArray *favs = [NSMutableArray array];
+    NSMutableArray *favRows = [NSMutableArray array];
+    for (int r = 0; r < 2; r++) {
+        NSMutableArray *rc = [NSMutableArray array];
+        for (int c = 0; c < 5; c++) {
+            QDFavCircle *f = [QDFavCircle new];
+            f.tag = r * 5 + c;
+            [f addTarget:self action:@selector(favTapped:) forControlEvents:UIControlEventTouchUpInside];
+            [f addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(favLongPress:)]];
+            [rc addObject:f];
+            [favs addObject:f];
+        }
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
+        row.distribution = UIStackViewDistributionFillEqually;
+        row.spacing = 6;
+        [favRows addObject:row];
+    }
+    self.favCircles = favs;
+    UIStackView *favGrid = [[UIStackView alloc] initWithArrangedSubviews:favRows];
+    favGrid.axis = UILayoutConstraintAxisVertical;
+    favGrid.spacing = 6;
+    favGrid.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:favGrid];
+
+    // Tóm tắt hôm nay — chạm mở tab Gần đây, lọc Nhỡ hôm nay
+    UIButtonConfiguration *scfg = [UIButtonConfiguration filledButtonConfiguration];
+    scfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    scfg.baseBackgroundColor = [UIColor colorWithWhite:0.13 alpha:1];
+    scfg.contentInsets = NSDirectionalEdgeInsetsMake(3, 14, 3, 14);
+    self.summaryButton = [UIButton buttonWithConfiguration:scfg primaryAction:nil];
+    [self.summaryButton addTarget:self action:@selector(summaryTapped) forControlEvents:UIControlEventTouchUpInside];
+    self.summaryButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.summaryButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [favGrid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:2],
+        [favGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18],
+        [favGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18],
+        [self.summaryButton.topAnchor constraintEqualToAnchor:favGrid.bottomAnchor constant:6],
+        [self.summaryButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.summaryButton.heightAnchor constraintEqualToConstant:24],
     ]];
 
     // 8 số gần đây: 2 cột × 4 hàng, mới nhất trước
@@ -353,7 +462,7 @@ static UIColor *QDKindColor(QDCall *c) {
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
         row.distribution = UIStackViewDistributionFillEqually;
         row.spacing = 6;
-        NSLayoutConstraint *rh = [row.heightAnchor constraintEqualToConstant:32];
+        NSLayoutConstraint *rh = [row.heightAnchor constraintEqualToConstant:28];
         rh.active = YES;
         if (!self.chipRowHeights) self.chipRowHeights = [NSMutableArray array];
         [self.chipRowHeights addObject:rh];
@@ -362,16 +471,17 @@ static UIColor *QDKindColor(QDCall *c) {
     self.recentChips = chips;
     self.recentGrid = [[UIStackView alloc] initWithArrangedSubviews:gridRows];
     self.recentGrid.axis = UILayoutConstraintAxisVertical;
-    self.recentGrid.spacing = 4;
+    self.recentGrid.spacing = 3;
     self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
         // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
-        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-10],
-        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:4],
-        [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-        [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-6],
+        [self.recentGrid.topAnchor constraintGreaterThanOrEqualToAnchor:self.summaryButton.bottomAnchor constant:6],
     ]];
+    self.gridLeading = [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16];
+    self.gridTrailing = [self.recentGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16];
+    self.gridLeading.active = self.gridTrailing.active = YES;
 
     // Nút Dán ở chỗ hiện số (chỉ hiện khi chưa gõ gì) — đọc thẳng bộ nhớ tạm
     UIButtonConfiguration *pcfg = [UIButtonConfiguration filledButtonConfiguration];
@@ -379,9 +489,9 @@ static UIColor *QDKindColor(QDCall *c) {
     pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14]];
     pcfg.imagePadding = 6;
     pcfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:1];
-    pcfg.baseForegroundColor = UIColor.whiteColor;
-    pcfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 16, 6, 16);
+    pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:0.45];
+    pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.45];
+    pcfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 14, 4, 14);
     UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
     [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
     self.pasteView = pasteBtn;
@@ -390,8 +500,8 @@ static UIColor *QDKindColor(QDCall *c) {
     [NSLayoutConstraint activateConstraints:@[
         [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
         [self.pasteView.centerYAnchor constraintEqualToAnchor:self.numberLabel.centerYAnchor],
-        [self.pasteView.heightAnchor constraintEqualToConstant:36],
-        [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:96],
+        [self.pasteView.heightAnchor constraintEqualToConstant:30],
+        [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
     ]];
 
     [self refresh];
@@ -496,7 +606,7 @@ static UIColor *QDKindColor(QDCall *c) {
 
     UIStackView *pad = [[UIStackView alloc] initWithArrangedSubviews:rows];
     pad.axis = UILayoutConstraintAxisVertical;
-    pad.spacing = 16;
+    pad.spacing = 12;
     pad.alignment = UIStackViewAlignmentCenter;
     pad.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:pad];
@@ -505,8 +615,8 @@ static UIColor *QDKindColor(QDCall *c) {
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-36],
-        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-28],
+        [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
+        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-12],
     ]];
 }
 
@@ -517,6 +627,7 @@ static UIColor *QDKindColor(QDCall *c) {
 }
 
 - (void)refreshRecents {
+    [self updateSummary];
     NSMutableArray<QDCall *> *picked = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     for (QDCall *c in [QDStore shared].rawCalls) {
@@ -532,11 +643,14 @@ static UIColor *QDKindColor(QDCall *c) {
         other = [NSDateFormatter new]; other.dateFormat = @"dd/MM HH:mm";
     });
     CGFloat cf = QDSettingChipFont();
-    for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.45);
+    for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.2 * QDSettingChipHeight() / 100.0);
+    UIColor *chipBg = [UIColor colorWithWhite:0.13 alpha:QDSettingChipAlpha() / 100.0];
+    [self.view setNeedsLayout];
     for (NSUInteger i = 0; i < self.recentChips.count; i++) {
         QDRecentChip *chip = self.recentChips[i];
         chip.nameLabel.font = [UIFont systemFontOfSize:cf weight:UIFontWeightSemibold];
         chip.subLabel.font = [UIFont monospacedDigitSystemFontOfSize:round(cf * 0.77) weight:UIFontWeightRegular];
+        chip.backgroundColor = chipBg;
         if (i >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
         QDCall *c = picked[i];
         UIColor *col = QDKindColor(c);
@@ -617,7 +731,108 @@ static UIColor *QDKindColor(QDCall *c) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; }];
+    [self refreshFavorites];
+    [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; [self refreshFavorites]; }];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    // Chiều ngang 8 số gần đây: thu vào giữa theo %
+    CGFloat w = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32;
+    CGFloat inset = 16 + floor(w * (1 - QDSettingChipWidth() / 100.0) / 2);
+    if (self.gridLeading.constant != inset) {
+        self.gridLeading.constant = inset;
+        self.gridTrailing.constant = -inset;
+    }
+}
+
+#pragma mark - Số yêu thích + tóm tắt hôm nay
+
+- (void)refreshFavorites {
+    NSArray *saved = [NSUserDefaults.standardUserDefaults arrayForKey:@"favorites"];
+    for (QDFavCircle *f in self.favCircles) {
+        NSDictionary *e = f.tag < (NSInteger)saved.count ? saved[f.tag] : nil;
+        if (![e isKindOfClass:NSDictionary.class]) e = nil;
+        NSString *number = e[@"number"];
+        f.number = number.length ? number : nil;
+        if (f.number) {
+            NSString *name = e[@"name"];
+            if (!name.length) name = [[QDStore shared] nameForNumber:number] ?: QDFormatNumber(number);
+            f.name = name;
+            f.circle.text = QDInitials(name);
+            f.circle.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+            f.circle.textColor = UIColor.whiteColor;
+            f.circle.backgroundColor = [UIColor colorWithWhite:0.23 alpha:1];
+            f.circle.layer.borderColor = UIColor.systemGreenColor.CGColor;
+            f.nameLabel.text = name;
+            f.nameLabel.textColor = [UIColor colorWithWhite:0.87 alpha:1];
+        } else {
+            f.name = nil;
+            f.circle.text = @"+";
+            f.circle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightLight];
+            f.circle.textColor = UIColor.tertiaryLabelColor;
+            f.circle.backgroundColor = UIColor.clearColor;
+            f.circle.layer.borderColor = [UIColor colorWithWhite:0.3 alpha:1].CGColor;
+            f.nameLabel.text = @" ";
+        }
+    }
+}
+
+- (void)favTapped:(QDFavCircle *)f {
+    if (!f.number) {   // ô trống → sang tab Gần đây để chọn số
+        UITabBarController *tabs = self.tabBarController;
+        if (tabs.viewControllers.count) tabs.selectedIndex = tabs.viewControllers.count - 1;
+        return;
+    }
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    [NSUserDefaults.standardUserDefaults setObject:f.number forKey:kLastNumberKey];
+    QDDial(f.number);
+}
+
+- (void)favLongPress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    QDFavCircle *f = (QDFavCircle *)g.view;
+    if (!f.number) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    QDPresentNumberMenu(self, f.name, f.number, f);
+}
+
+- (void)updateSummary {
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    NSInteger total = 0, missed = 0;
+    for (QDCall *c in [QDStore shared].rawCalls) {
+        if (![cal isDateInToday:c.date]) continue;
+        total++;
+        if (c.kind == QDCallMissed) missed++;
+    }
+    UIFont *f = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    UIFont *b = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:@"Hôm nay: "
+        attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: [UIColor colorWithWhite:0.78 alpha:1]}];
+    [t appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%ld cuộc", (long)total]
+        attributes:@{NSFontAttributeName: b, NSForegroundColorAttributeName: UIColor.whiteColor}]];
+    [t appendAttributedString:[[NSAttributedString alloc] initWithString:@" · "
+        attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: [UIColor colorWithWhite:0.78 alpha:1]}]];
+    [t appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%ld nhỡ", (long)missed]
+        attributes:@{NSFontAttributeName: b, NSForegroundColorAttributeName: missed ? UIColor.systemRedColor : [UIColor colorWithWhite:0.78 alpha:1]}]];
+    [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"  ›"
+        attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
+    UIButtonConfiguration *cfg = self.summaryButton.configuration;
+    cfg.attributedTitle = t;
+    self.summaryButton.configuration = cfg;
+}
+
+- (void)summaryTapped {
+    UITabBarController *tabs = self.tabBarController;
+    for (NSUInteger i = 0; i < tabs.viewControllers.count; i++) {
+        UIViewController *vc = tabs.viewControllers[i];
+        UIViewController *root = [vc isKindOfClass:UINavigationController.class] ? ((UINavigationController *)vc).viewControllers.firstObject : vc;
+        if ([root isKindOfClass:RecentsViewController.class]) {
+            [(RecentsViewController *)root showTodayMissed];
+            tabs.selectedIndex = i;
+            return;
+        }
+    }
 }
 
 - (void)deleteTapped {

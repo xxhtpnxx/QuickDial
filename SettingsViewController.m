@@ -3,7 +3,7 @@
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecHistory, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecHistory, QDSecReset, QDSecCount };
 
 @interface SettingsViewController ()
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -34,6 +34,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecTheme: return self.themeNames.count;
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
+        case QDSecChips: return 3;
         default:         return 1;
     }
 }
@@ -43,6 +44,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecTheme: return @"Bộ phím";
         case QDSecKeys:  return @"Bàn phím";
         case QDSecFonts: return @"Cỡ chữ";
+        case QDSecChips: return @"Nền 8 số gần đây";
         case QDSecHistory: return @"Lịch sử gần đây";
         default:         return nil;
     }
@@ -50,6 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy 8 số gần đây lên sát mép trên.";
+    if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm.";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecReset) {
         NSString *v = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
@@ -127,6 +130,10 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecFonts:
             if (ip.row == 0) return [self sliderCell:@"Tab Gần đây" key:@"set.recentsFont" value:QDSettingRecentsFont() min:13 max:22];
             return [self sliderCell:@"8 số gần đây (bàn phím)" key:@"set.chipFont" value:QDSettingChipFont() min:10 max:16];
+        case QDSecChips:
+            if (ip.row == 0) return [self sliderCell:@"Chiều ngang (%)" key:@"set.chipWidth" value:QDSettingChipWidth() min:60 max:100];
+            if (ip.row == 1) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
+            return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
         case QDSecHistory: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;

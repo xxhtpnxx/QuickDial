@@ -14,6 +14,9 @@ BOOL QDSettingKeyHaptic(void);
 CGFloat QDSettingKeySize(void);          // 60–86, mặc định 78
 CGFloat QDSettingRecentsFont(void);      // 13–22, mặc định 17
 CGFloat QDSettingChipFont(void);         // 10–16, mặc định 13
+CGFloat QDSettingChipWidth(void);        // % chiều ngang 8 số gần đây: 60–100, mặc định 100
+CGFloat QDSettingChipHeight(void);       // % chiều dọc: 80–130, mặc định 100
+CGFloat QDSettingChipAlpha(void);        // % độ đậm nền: 0–100, mặc định 100
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
 void QDSettingSet(NSString *key, id value);
 void QDSettingsReset(void);

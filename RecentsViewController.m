@@ -608,6 +608,15 @@ static NSString *foldVN(NSString *s) {
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
+- (void)showTodayMissed {
+    [self loadViewIfNeeded];
+    self.search.searchBar.text = @"";
+    self.search.active = NO;
+    self.filter.selectedSegmentIndex = 3;   // Nhỡ
+    [self.navigationController popToRootViewControllerAnimated:NO];
+    [self applyDay:[NSCalendar.currentCalendar startOfDayForDate:[NSDate date]]];
+}
+
 - (void)applyDay:(NSDate *)day {
     self.filterDay = day;
     [self updateTitle];
