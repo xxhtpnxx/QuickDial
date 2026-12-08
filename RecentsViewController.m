@@ -90,6 +90,53 @@ static NSString *foldVN(NSString *s) {
 }
 @end
 
+#pragma mark - Dòng kẻ trên/dưới ô tìm kiếm
+
+@interface QDDivider : UIView
+@property (nonatomic, strong) CAGradientLayer *grad;
+- (void)applyStyle:(NSInteger)style;
+@end
+
+@implementation QDDivider
+- (instancetype)init {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        _grad = [CAGradientLayer layer];
+        _grad.startPoint = CGPointMake(0, 0.5);
+        _grad.endPoint = CGPointMake(1, 0.5);
+        [self.layer addSublayer:_grad];
+        self.userInteractionEnabled = NO;
+    }
+    return self;
+}
+- (void)layoutSubviews { [super layoutSubviews]; self.grad.frame = self.bounds; }
+- (void)applyStyle:(NSInteger)style {
+    self.hidden = style == 0;
+    self.layer.shadowOpacity = 0;
+    UIColor *teal = [UIColor colorWithRed:0.169 green:0.851 blue:0.788 alpha:1];
+    switch (style) {
+        case 1:
+            self.grad.colors = @[(id)[UIColor colorWithWhite:0.18 alpha:1].CGColor, (id)[UIColor colorWithWhite:0.18 alpha:1].CGColor];
+            self.grad.locations = nil;
+            break;
+        case 2:
+            self.grad.colors = @[(id)[teal colorWithAlphaComponent:0].CGColor, (id)teal.CGColor, (id)[teal colorWithAlphaComponent:0].CGColor];
+            self.grad.locations = @[@0, @0.5, @1];
+            self.layer.shadowColor = teal.CGColor;
+            self.layer.shadowOffset = CGSizeZero;
+            self.layer.shadowRadius = 4;
+            self.layer.shadowOpacity = 0.8;
+            break;
+        case 3:
+            self.grad.colors = @[(id)[UIColor colorWithRed:1 green:0.839 blue:0.039 alpha:0.9].CGColor, (id)[UIColor.systemBlueColor colorWithAlphaComponent:0.9].CGColor,
+                                 (id)[UIColor.systemGreenColor colorWithAlphaComponent:0.9].CGColor, (id)[UIColor.systemRedColor colorWithAlphaComponent:0.9].CGColor,
+                                 (id)[UIColor colorWithRed:0.392 green:0.824 blue:1 alpha:0.9].CGColor];
+            self.grad.locations = nil;
+            break;
+        default: break;
+    }
+}
+@end
+
 #pragma mark - Thanh lọc viền neon
 
 static void QDGlow(UIView *v, UIColor *c, BOOL on) {
@@ -518,6 +565,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 @property (nonatomic, strong) UILabel *statsLabel;
 @property (nonatomic, strong) UISearchTextField *searchField;
 @property (nonatomic, strong) NSLayoutConstraint *searchH, *searchW;
+@property (nonatomic, strong) QDDivider *lineTop, *lineBottom;
 @property (nonatomic, strong) NSArray<NSString *> *dayTitles;
 @property (nonatomic, strong) NSArray<NSArray<QDCall *> *> *dayCalls;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *favorites;
@@ -558,6 +606,18 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     [self.searchField addTarget:self action:@selector(rebuild) forControlEvents:UIControlEventEditingChanged];
     [self.searchField addTarget:self action:@selector(searchDone) forControlEvents:UIControlEventEditingDidEndOnExit];
     self.searchField.translatesAutoresizingMaskIntoConstraints = NO;
+    self.searchField.borderStyle = UITextBorderStyleNone;
+    self.searchField.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
+    self.searchField.layer.masksToBounds = YES;
+    UIImageView *lens = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass"]];
+    lens.tintColor = UIColor.secondaryLabelColor;
+    lens.contentMode = UIViewContentModeCenter;
+    lens.frame = CGRectMake(0, 0, 26, 20);
+    self.searchField.leftView = lens;
+    self.searchField.leftViewMode = UITextFieldViewModeAlways;
+    self.lineTop = [QDDivider new];
+    self.lineBottom = [QDDivider new];
+    for (UIView *v in @[self.lineTop, self.lineBottom]) v.translatesAutoresizingMaskIntoConstraints = NO;
     [self updateMergeButton];
 
     // 10 ô tự chọn: 2 hàng × 5
@@ -616,6 +676,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     dateRow.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:dateRow];
     [self.view addSubview:self.searchField];
+    [self.view addSubview:self.lineTop];
+    [self.view addSubview:self.lineBottom];
     [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
@@ -651,9 +713,17 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         [dateRow.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:8],
         [dateRow.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [dateRow.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [self.searchField.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:7],
+        [self.lineTop.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:7],
+        [self.lineTop.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.lineTop.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.lineTop.heightAnchor constraintEqualToConstant:1],
+        [self.searchField.topAnchor constraintEqualToAnchor:self.lineTop.bottomAnchor constant:7],
         [self.searchField.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-        [self.table.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:5],
+        [self.lineBottom.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:7],
+        [self.lineBottom.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.lineBottom.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.lineBottom.heightAnchor constraintEqualToConstant:1],
+        [self.table.topAnchor constraintEqualToAnchor:self.lineBottom.bottomAnchor constant:2],
         [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.table.bottomAnchor constraintEqualToAnchor:statsBar.topAnchor],
@@ -989,6 +1059,10 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     CGFloat h = QDSettingSearchHeight();
     self.searchH.constant = h;
     self.searchField.font = [UIFont systemFontOfSize:MAX(11, round(h * 0.5))];
+    self.searchField.layer.cornerRadius = MIN(QDSettingSearchRadius(), h / 2);
+    [(UIImageView *)self.searchField.leftView setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:MAX(10, round(h * 0.45))]];
+    [self.lineTop applyStyle:QDSettingSearchLine()];
+    [self.lineBottom applyStyle:QDSettingSearchLine()];
     [self.view setNeedsLayout];
 }
 

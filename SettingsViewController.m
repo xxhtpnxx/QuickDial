@@ -41,7 +41,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecChips: return 5;
         case QDSecLayout: return 4;
         case QDSecColors: return 2;
-        case QDSecSearch: return 2;
+        case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecStorage: return 6;
         default:         return 1;
@@ -182,7 +182,32 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
         case QDSecSearch:
             if (ip.row == 0) return [self sliderCell:@"Chiều cao (pt)" key:@"set.searchHeight" value:QDSettingSearchHeight() min:20 max:40];
-            return [self sliderCell:@"Chiều ngang (%)" key:@"set.searchWidth" value:QDSettingSearchWidth() min:50 max:100];
+            if (ip.row == 1) return [self sliderCell:@"Chiều ngang (%)" key:@"set.searchWidth" value:QDSettingSearchWidth() min:50 max:100];
+            if (ip.row == 2) return [self sliderCell:@"Bo góc" key:@"set.searchRadius" value:QDSettingSearchRadius() min:0 max:20];
+            {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Dòng kẻ trên / dưới";
+                NSArray *names = @[@"Không kẻ", @"Xám mảnh", @"Neon xanh ngọc", @"Cầu vồng 5 màu"];
+                NSInteger cur = QDSettingSearchLine();
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < (NSInteger)names.count; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        QDSettingSet(@"set.searchLine", @(k));
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecSearch] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.tintColor = UIColor.systemGreenColor;
+                b.menu = [UIMenu menuWithTitle:@"Dòng kẻ" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                return cell;
+            }
         case QDSecColors: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
