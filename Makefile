@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = QuickDial
 QuickDial_ARCHS = arm64
-QuickDial_FILES = main.m AppDelegate.m DialViewController.m RecentsViewController.m CallDetailViewController.m ContactsViewController.m SettingsViewController.m QDSettings.m PhoneUtils.m QDStore.m QDRecordings.m QDBackup.m
+QuickDial_FILES = main.m AppDelegate.m DialViewController.m RecentsViewController.m CallDetailViewController.m ContactsViewController.m SettingsViewController.m QDSettings.m PhoneUtils.m QDStore.m QDRecordings.m QDBackup.m QDStorage.m
 QuickDial_FRAMEWORKS = UIKit AudioToolbox AVFoundation Contacts ContactsUI UserNotifications UniformTypeIdentifiers
 QuickDial_CFLAGS = -fobjc-arc
 QuickDial_LIBRARIES = sqlite3

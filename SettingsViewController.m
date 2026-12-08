@@ -3,12 +3,14 @@
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 #import "QDBackup.h"
+#import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecBackup, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
 @interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
+@property (nonatomic, strong) QDStorageInfo *storage;
 @end
 
 @implementation SettingsViewController
@@ -39,6 +41,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecChips: return 5;
         case QDSecLayout: return 4;
         case QDSecBackup: return 2;
+        case QDSecStorage: return 6;
         default:         return 1;
     }
 }
@@ -52,6 +55,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecLayout: return @"Vị trí phía trên bàn phím";
         case QDSecHistory: return @"Lịch sử gần đây";
         case QDSecBackup: return @"Sao lưu & khôi phục";
+        case QDSecStorage: return @"Dung lượng";
         default:         return nil;
     }
 }
@@ -61,6 +65,8 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
+    if (s == QDSecStorage)
+        return @"Lịch sử cuộc gọi là của iOS, Phone Magic chỉ đọc và chỉ tải số cuộc đã chọn ở trên, nên lịch sử nhiều lên không làm app chậm. Xoá ghi âm luôn giữ lại các bản đã gắn ★ trong Ghi âm XS.";
     if (s == QDSecBackup) {
         NSString *last = QDBackupList().firstObject;
         return [NSString stringWithFormat:@"Lưu 10 số yêu thích, nhãn số lạ và toàn bộ cài đặt vào thư mục %@ (xem được bằng Filza).%@",
@@ -198,6 +204,34 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             cell.accessoryView = b;
             return cell;
         }
+        case QDSecStorage: {
+            QDStorageInfo *i = self.storage;
+            if (ip.row <= 3) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                NSArray *titles = @[@"Lịch sử cuộc gọi (iOS)", @"Ghi âm (Ghi âm XS)", @"Bản sao lưu", @"Cài đặt Phone Magic"];
+                NSArray *icons = @[@"phone.arrow.up.right", @"waveform", @"archivebox", @"gearshape"];
+                cell.textLabel.text = titles[ip.row];
+                cell.imageView.image = [UIImage systemImageNamed:icons[ip.row]];
+                cell.imageView.tintColor = UIColor.secondaryLabelColor;
+                NSString *v = @"Đang đo…";
+                if (i) switch (ip.row) {
+                    case 0: v = QDBytesText(i.historyBytes); break;
+                    case 1: v = [NSString stringWithFormat:@"%@ · %lu bản", QDBytesText(i.recBytes + i.rawBytes), (unsigned long)i.recCount]; break;
+                    case 2: v = [NSString stringWithFormat:@"%@ · %lu bản", QDBytesText(i.backupBytes), (unsigned long)i.backupCount]; break;
+                    default: v = QDBytesText(i.prefsBytes); break;
+                }
+                cell.detailTextLabel.text = v;
+                cell.detailTextLabel.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightRegular];
+                return cell;
+            }
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.textLabel.text = ip.row == 4 ? @"Xoá ghi âm cũ…" : @"Xoá bản sao lưu cũ (giữ 3 bản mới nhất)";
+            cell.textLabel.textColor = UIColor.systemRedColor;
+            cell.imageView.image = [UIImage systemImageNamed:@"trash"];
+            cell.imageView.tintColor = UIColor.systemRedColor;
+            return cell;
+        }
         case QDSecBackup: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = ip.row == 0 ? @"Sao lưu ngay" : @"Khôi phục…";
@@ -221,6 +255,9 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecStorage) {
+        if (ip.row == 4) [self chooseDeleteRecordingsFrom:[tv cellForRowAtIndexPath:ip]];
+        else if (ip.row == 5) [self pruneBackups];
     } else if (ip.section == QDSecBackup) {
         if (ip.row == 0) [self doBackupFrom:[tv cellForRowAtIndexPath:ip]];
         else [self chooseRestoreFrom:[tv cellForRowAtIndexPath:ip]];
@@ -228,6 +265,64 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         QDSettingsReset();
         [tv reloadData];
     }
+}
+
+#pragma mark - Dung lượng
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self measureStorage];
+}
+
+- (void)measureStorage {
+    QDStorageMeasure(^(QDStorageInfo *info) {
+        self.storage = info;
+        if (self.isViewLoaded)
+            [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecStorage] withRowAnimation:UITableViewRowAnimationNone];
+    });
+}
+
+- (void)chooseDeleteRecordingsFrom:(UIView *)source {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Xoá ghi âm cũ"
+        message:@"Bản đã gắn ★ trong Ghi âm XS luôn được giữ lại." preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSNumber *d in @[@30, @60, @90, @180, @365]) {
+        NSUInteger n = 0; unsigned long long b = 0;
+        QDStoragePreviewOldRecordings(d.integerValue, &n, &b);
+        NSString *t = n ? [NSString stringWithFormat:@"Cũ hơn %@ ngày — %lu bản, %@", d, (unsigned long)n, QDBytesText(b)]
+                        : [NSString stringWithFormat:@"Cũ hơn %@ ngày — không có", d];
+        UIAlertAction *a = [UIAlertAction actionWithTitle:t style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+            [self confirmDeleteRecordings:d.integerValue count:n bytes:b];
+        }];
+        a.enabled = n > 0;
+        [sheet addAction:a];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = source ?: self.view;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)confirmDeleteRecordings:(NSInteger)days count:(NSUInteger)n bytes:(unsigned long long)b {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Xoá vĩnh viễn?"
+        message:[NSString stringWithFormat:@"%lu bản ghi âm cũ hơn %ld ngày (%@). Không khôi phục lại được.", (unsigned long)n, (long)days, QDBytesText(b)]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Xoá" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        unsigned long long freed = 0;
+        NSUInteger removed = QDStorageDeleteOldRecordings(days, &freed);
+        [self measureStorage];
+        [self alert:@"Đã xoá" msg:[NSString stringWithFormat:@"%lu bản ghi âm, giải phóng %@.", (unsigned long)removed, QDBytesText(freed)]];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)pruneBackups {
+    unsigned long long freed = 0;
+    NSUInteger removed = QDStoragePruneBackups(3, &freed);
+    [self measureStorage];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecBackup] withRowAnimation:UITableViewRowAnimationNone];
+    [self alert:removed ? @"Đã xoá" : @"Không có gì để xoá"
+            msg:removed ? [NSString stringWithFormat:@"%lu bản sao lưu cũ (%@). Giữ lại 3 bản mới nhất.", (unsigned long)removed, QDBytesText(freed)]
+                        : @"Hiện có không quá 3 bản sao lưu."];
 }
 
 #pragma mark - Sao lưu / khôi phục
@@ -243,6 +338,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     NSString *path = QDBackupCreate(&err);
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecBackup] withRowAnimation:UITableViewRowAnimationNone];
     if (!path) { [self alert:@"Sao lưu lỗi" msg:err]; return; }
+    [self measureStorage];
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Đã sao lưu"
         message:[NSString stringWithFormat:@"%@\n\n%@", QDBackupDescribe(path), path] preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"Gửi / lưu file ra ngoài…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
