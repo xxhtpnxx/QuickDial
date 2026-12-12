@@ -3,10 +3,11 @@
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 #import "QDBackup.h"
+#import "QDBlock.h"
 #import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
 @interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -43,6 +44,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
+        case QDSecBlock: return 1;
         case QDSecStorage: return 6;
         default:         return 1;
     }
@@ -279,6 +281,18 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
             cell.imageView.tintColor = UIColor.systemRedColor;
             return cell;
         }
+        case QDSecBlock: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            cell.textLabel.text = @"Chặn cuộc gọi";
+            cell.imageView.image = [UIImage systemImageNamed:@"hand.raised.fill"];
+            cell.imageView.tintColor = UIColor.systemRedColor;
+            CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.block"));
+            NSNumber *on = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("blockEnabled"), CFSTR("com.tweak.quickdial.block")));
+            cell.detailTextLabel.text = on.boolValue ? @"Đang bật" : @"Tắt";
+            cell.detailTextLabel.textColor = on.boolValue ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            return cell;
+        }
         case QDSecBackup: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = ip.row == 0 ? @"Sao lưu ngay" : @"Khôi phục…";
@@ -302,6 +316,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecBlock) {
+        BlockViewController *b = [BlockViewController new];
+        if (self.navigationController) [self.navigationController pushViewController:b animated:YES];
+        else {
+            UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:b];
+            b.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(dismissBlock)];
+            [self presentViewController:nav animated:YES completion:nil];
+        }
     } else if (ip.section == QDSecStorage) {
         if (ip.row == 4) [self chooseDeleteRecordingsFrom:[tv cellForRowAtIndexPath:ip]];
         else if (ip.row == 5) [self pruneBackups];
@@ -314,11 +336,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecTheme, QDSecKeys, QDSecFonts, QDSec
     }
 }
 
+- (void)dismissBlock { [self dismissViewControllerAnimated:YES completion:nil]; }
+
 #pragma mark - Dung lượng
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self measureStorage];
+    [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecBlock] withRowAnimation:UITableViewRowAnimationNone];
 }
 
 - (void)measureStorage {

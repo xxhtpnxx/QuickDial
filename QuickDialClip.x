@@ -5,6 +5,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
+#import <Contacts/Contacts.h>
 
 #define CLIP_DOMAIN  CFSTR("com.tweak.quickdial.clip")
 #define CLIP_REQUEST CFSTR("com.tweak.quickdial/clip-request")
@@ -71,7 +72,103 @@ static void onDialRequest(CFNotificationCenterRef c, void *o, CFStringRef n, con
     });
 }
 
+#pragma mark - Chặn cuộc gọi đến (cài đặt từ app Phone Magic → Cài đặt → Chặn cuộc gọi)
+
+#define BLOCK_DOMAIN CFSTR("com.tweak.quickdial.block")
+
+static id blkGet(NSString *k) { return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, BLOCK_DOMAIN)); }
+static BOOL blkBool(NSString *k, BOOL d) { id v = blkGet(k); return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : d; }
+
+static NSString *blkNorm(NSString *raw) {
+    if (![raw isKindOfClass:NSString.class] || !raw.length) return @"";
+    NSMutableString *d = [NSMutableString string];
+    for (NSUInteger i = 0; i < raw.length; i++) { unichar c = [raw characterAtIndex:i]; if (c >= '0' && c <= '9') [d appendFormat:@"%C", c]; }
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    BOOL plus = [t hasPrefix:@"+"];
+    if ([d hasPrefix:@"00"]) { d = [[d substringFromIndex:2] mutableCopy]; plus = YES; }   // 00373… = +373…
+    if ([d hasPrefix:@"84"] && (plus || d.length == 11 || d.length == 12)) return [@"0" stringByAppendingString:[d substringFromIndex:2]];
+    return d;
+}
+
+static BOOL blkEmergency(NSString *n) {
+    return [@[@"112", @"113", @"114", @"115", @"111", @"911"] containsObject:n];
+}
+
+static BOOL blkInContacts(NSString *n) {
+    if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] != CNAuthorizationStatusAuthorized) return NO;
+    @try {
+        NSPredicate *p = [CNContact predicateForContactsMatchingPhoneNumber:[CNPhoneNumber phoneNumberWithStringValue:n]];
+        return [[CNContactStore new] unifiedContactsMatchingPredicate:p keysToFetch:@[CNContactIdentifierKey] error:nil].count > 0;
+    } @catch (NSException *e) { return NO; }
+}
+
+static BOOL blkScamLabel(NSString *n) {
+    NSDictionary *labels = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PTNumberLabels"), CFSTR("com.apple.mobilephone")));
+    NSString *l = [labels isKindOfClass:NSDictionary.class] ? labels[n] : nil;
+    if (![l isKindOfClass:NSString.class]) return NO;
+    for (NSString *k in @[@"lừa đảo", @"lua dao", @"scam", @"spam", @"quảng cáo", @"quang cao"])
+        if ([l rangeOfString:k options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch].location != NSNotFound) return YES;
+    return NO;
+}
+
+static BOOL blkShouldBlock(NSString *raw) {
+    CFPreferencesAppSynchronize(BLOCK_DOMAIN);
+    if (!blkBool(@"blockEnabled", NO)) return NO;
+    NSString *n = blkNorm(raw);
+    if (!n.length) return blkBool(@"blockHidden", NO);
+    if (n.length < 3 || blkEmergency(n)) return NO;
+    BOOL match = NO;
+    id pv = blkGet(@"blockPrefixes");
+    if ([pv isKindOfClass:NSString.class]) {
+        NSCharacterSet *sep = [NSCharacterSet characterSetWithCharactersInString:@",; \n\t"];
+        for (NSString *part in [pv componentsSeparatedByCharactersInSet:sep]) {
+            NSString *p = blkNorm(part);
+            if (p.length >= 2 && [n hasPrefix:p]) { match = YES; break; }
+        }
+    }
+    if (!match && blkBool(@"blockScam", YES) && blkScamLabel(n)) match = YES;
+    if (!match) return NO;
+    if (blkBool(@"blockOnlyUnknown", YES) && blkInContacts(n)) return NO;
+    return YES;
+}
+
+static NSString *blkNumberOfCall(id call) {
+    NSString *n = nil;
+    @try { n = [[call valueForKey:@"handle"] valueForKey:@"value"]; } @catch (NSException *e) {}
+    if (![n isKindOfClass:NSString.class]) @try { n = [call valueForKey:@"destinationID"]; } @catch (NSException *e) {}
+    return [n isKindOfClass:NSString.class] ? n : nil;
+}
+
+static void blkSetup(void) {
+    dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
+    static NSMutableSet *done;
+    done = [NSMutableSet set];
+    [NSNotificationCenter.defaultCenter addObserverForName:@"TUCallCenterCallStatusChangedNotification" object:nil
+                                                     queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        id call = note.object;
+        int status = 0; BOOL outgoing = NO; NSString *uid = nil;
+        @try {
+            status = [[call valueForKey:@"status"] intValue];
+            outgoing = [[call valueForKey:@"outgoing"] boolValue];
+            uid = [call valueForKey:@"uniqueProxyIdentifier"];
+        } @catch (NSException *e) { return; }
+        if (![uid isKindOfClass:NSString.class]) uid = [NSString stringWithFormat:@"%p", call];
+        // TUCallStatus 4 = cuộc gọi đến đang đổ chuông
+        if (status != 4 || outgoing || [done containsObject:uid]) return;
+        if (!blkShouldBlock(blkNumberOfCall(call))) return;
+        [done addObject:uid];
+        id center = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("TUCallCenter"), NSSelectorFromString(@"sharedInstance"));
+        SEL disc = NSSelectorFromString(@"disconnectCall:");
+        if ([center respondsToSelector:disc]) ((void (*)(id, SEL, id))objc_msgSend)(center, disc, call);
+    }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        Class cc = objc_getClass("TUCallCenter");
+        if (cc) ((id (*)(id, SEL))objc_msgSend)(cc, NSSelectorFromString(@"sharedInstance"));
+    });
+}
+
 %ctor {
+    blkSetup();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onDialRequest,
                                     CFSTR("com.tweak.quickdial/dial-request"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onClipRequest,
