@@ -807,19 +807,24 @@ static NSString *QDInitials(NSString *name) {
                                                          value:[CNPhoneNumber phoneNumberWithStringValue:QDNormalizeVN(self.currentNumber)]]];
     NSString *tag = QDLabelFor(self.currentNumber);
     if (tag) ct.givenName = tag;
-    CNContactViewController *vc = [CNContactViewController viewControllerForNewContact:ct];
-    vc.contactStore = self.store;
+    CNContactViewController *vc = [CNContactViewController viewControllerForUnknownContact:ct];
+    vc.contactStore = self.store ?: [CNContactStore new];
+    vc.allowsActions = NO;
     vc.delegate = self;
+    vc.title = @"Thêm vào danh bạ";
+    vc.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(closePresented)];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)contactViewController:(CNContactViewController *)vc didCompleteWithContact:(CNContact *)contact {
-    [vc dismissViewControllerAnimated:YES completion:^{
-        [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; }];
-    }];
+    void (^reload)(void) = ^{ [[QDStore shared] reloadWithCompletion:^{ [self refresh]; [self refreshRecents]; }]; };
+    if (contact) [self dismissViewControllerAnimated:YES completion:reload];   // đã lưu → đóng hẳn
+    else [vc dismissViewControllerAnimated:YES completion:reload];             // huỷ form → về thẻ
 }
+
+- (void)closePresented { [self dismissViewControllerAnimated:YES completion:nil]; }
 
 - (void)sideRedial {
     QDCall *last = [QDStore shared].rawCalls.firstObject;
@@ -964,8 +969,11 @@ static NSString *QDInitials(NSString *name) {
         chip.subLabel.font = [UIFont monospacedDigitSystemFontOfSize:round(cf * 0.77) weight:UIFontWeightRegular];
         chip.backgroundColor = chipBg;
         chip.layer.cornerRadius = radius;
-        if (i >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
-        QDCall *c = picked[i];
+        // Xếp như tab Gần đây: đọc từ trên xuống cột trái (1,2,3) rồi cột phải (4,5,6)
+        NSUInteger row = i / 2, colIdx = i % 2;
+        NSUInteger pi = colIdx * (NSUInteger)MAX(showRows, 1) + row;
+        if ((NSInteger)row >= showRows || pi >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
+        QDCall *c = picked[pi];
         UIColor *col = QDKindColor(c);
         chip.number = c.number;
         chip.providerId = c.providerId;
@@ -977,9 +985,17 @@ static NSString *QDInitials(NSString *name) {
         NSString *chipTag = (!c.name.length && QDLooksLikePhone(c.number)) ? QDLabelFor(c.number) : nil;
         chip.nameLabel.text = c.name.length ? c.name : (chipTag ? [@"🏷 " stringByAppendingString:chipTag] : QDFormatNumber(c.number));
         chip.nameLabel.textColor = chipTag ? UIColor.systemPinkColor : col;
+        NSString *order = [NSString stringWithFormat:@"%lu", (unsigned long)(pi + 1)];
         NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
         BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
+        // Số thứ tự đứng trước tên
+        NSMutableAttributedString *nm = [[NSMutableAttributedString alloc] initWithString:[order stringByAppendingString:@". "]
+            attributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:cf weight:UIFontWeightBold],
+                         NSForegroundColorAttributeName: [UIColor colorWithWhite:0.6 alpha:1]}];
+        [nm appendAttributedString:[[NSAttributedString alloc] initWithString:chip.nameLabel.text ?: @""
+            attributes:@{NSFontAttributeName: chip.nameLabel.font, NSForegroundColorAttributeName: chip.nameLabel.textColor}]];
+        chip.nameLabel.attributedText = nm;
         NSString *carrier = c.app ?: QDCarrierFor(c.number);
         chip.subLabel.text = chipTag ? [NSString stringWithFormat:@"%@ · %@", when, QDFormatNumber(c.number)]
                                      : (carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when);

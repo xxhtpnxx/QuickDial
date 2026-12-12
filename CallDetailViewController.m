@@ -36,7 +36,7 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen, QDRowSMS };
 
 // Lịch sử ở trên, thông tin ở dưới
 static const NSInteger kSecHistory = 0;
@@ -102,6 +102,7 @@ static const NSInteger kSecInfo = 1;
         return;
     }
     NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
+    if ([self isPhone]) [rows addObject:@(QDRowSMS)];
     if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
     [rows addObject:@(QDRowCopy)];
@@ -399,6 +400,13 @@ static const NSInteger kSecInfo = 1;
             cell.detailTextLabel.text = self.number.length ? QDFormatNumber(QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number) : @"Số ẩn";
             cell.detailTextLabel.textColor = UIColor.systemGreenColor;
             break;
+        case QDRowSMS:
+            cell.textLabel.text = @"Nhắn tin";
+            cell.textLabel.textColor = UIColor.systemGreenColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"message.fill"];
+            cell.imageView.tintColor = UIColor.systemGreenColor;
+            break;
         case QDRowCarrier:
             cell.textLabel.text = @"Nhà mạng";
             cell.detailTextLabel.text = QDCarrierFor(self.number);
@@ -471,6 +479,11 @@ static const NSInteger kSecInfo = 1;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:   [self doCall]; break;
         case QDRowCarrier:  break;
+        case QDRowSMS: {
+            NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"sms:" stringByAppendingString:n]] options:@{} completionHandler:nil];
+            break;
+        }
         case QDRowLabel: {
             QDAskLabel(self, self.number, ^{
                 [self updateSubLabel];
