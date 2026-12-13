@@ -220,6 +220,12 @@ extern void QDCallCardAddSession(id s);
     QDCallCardAddSession(x);
     return x;
 }
+// Như NiceCall: khi đóng màn hình gọi thì KHÔNG đưa thẻ "Điện thoại" vào đa nhiệm
+- (void)_performTransientOverlayDismissalTransitionAnimated:(BOOL)a shouldInsertIntoSwitcherModel:(BOOL)ins analyticsSource:(long long)src completion:(id)c {
+    QDLog(@"session dismiss: insertSwitcher=%d -> %d", ins, QDCallCardWantsCompact() ? 0 : ins);
+    if (QDCallCardWantsCompact()) ins = NO;
+    %orig(a, ins, src, c);
+}
 - (BOOL)_shouldUseTransientOverlayForFullScreenPresentation {
     QDLog(@"shouldUseTransientOverlay? compact=%d", QDCallCardWantsCompact());
     QDCallCardAddSession(self);   // log cho thấy init không bắt được -> ghi lại phiên ở đây
