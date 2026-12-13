@@ -453,7 +453,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         UILabel *cl = [UILabel new];
         cl.textAlignment = NSTextAlignmentCenter; cl.hidden = YES;
         cl.adjustsFontSizeToFitWidth = YES; cl.minimumScaleFactor = 0.7;
-        cl.textColor = [qs[i] configuration].baseForegroundColor;
+        cl.textColor = ((UIButton *)qs[i]).configuration.baseForegroundColor;
         [m addSubview:cl];
         [caps addObject:cl];
     }
