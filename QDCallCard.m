@@ -147,6 +147,10 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 
 #pragma mark - Khung cuộc gọi
 
+BOOL QDCallCardSuppressSystemUI(void);
+void QDCallCardRefreshSystemUI(void);
+void QDCallCardApplyOverlay(UIViewController *vc);
+
 @interface QDCallCard : NSObject
 @property (nonatomic, strong) QDPassWindow *window;
 @property (nonatomic, strong) UIView *card, *more, *sheet;
@@ -160,6 +164,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 @property (nonatomic, copy) NSString *prevApp;      // app đang mở trước khi gọi
 @property (nonatomic) BOOL dismissedFull;            // đã đẩy màn hình gọi mặc định xuống (1 lần / cuộc)
 @property (nonatomic, strong) NSDate *fullSince;
+@property (nonatomic) BOOL forceFull;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
@@ -200,6 +205,9 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     c.layer.shadowRadius = 14;
     c.layer.shadowOffset = CGSizeMake(0, 6);
     [c addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleExpand)]];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPressFull:)];
+    lp.minimumPressDuration = 0.6;
+    [c addGestureRecognizer:lp];
     [vc.view addSubview:c];
     self.card = c;
 
@@ -318,7 +326,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         self.call = call;
         self.incoming = !outgoing;
         self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
-        self.dismissedFull = NO; self.fullSince = nil;
+        self.dismissedFull = NO; self.fullSince = nil; self.forceFull = NO;
         NSString *fb = [self frontmostBundle];
         self.prevApp = [fb isEqualToString:@"com.apple.InCallService"] ? nil : fb;
         self.connectDate = nil;
@@ -351,7 +359,8 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     NSString *n = self.number;
     NSTimeInterval dur = self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0;
     BOOL incoming = self.incoming;
-    self.uid = nil; self.call = nil; self.connected = NO;
+    self.uid = nil; self.call = nil; self.connected = NO; self.forceFull = NO;
+    QDCallCardRefreshSystemUI();
     [self.tick invalidate]; self.tick = nil;
     self.card.hidden = YES;
     if (was && cfgBool(@"vibrate", YES)) ccVibrate();
@@ -378,9 +387,20 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     } @catch (NSException *e) { return NO; }
 }
 
+- (void)longPressFull:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan || self.preview) return;
+    self.forceFull = YES; self.dismissedFull = YES;
+    QDCallCardRefreshSystemUI();
+    id sb = UIApplication.sharedApplication;
+    if (![self isLocked]) {
+        SEL l = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+        if ([sb respondsToSelector:l]) ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(sb, l, @"com.apple.InCallService", NO);
+    }
+}
+
 // Đẩy màn hình cuộc gọi mặc định của iOS xuống (về app trước đó / màn hình chính), chỉ còn khung + Dynamic Island
 - (void)maybeDismissFullScreen {
-    if (self.preview || self.dismissedFull || !cfgBool(@"hideDefault", YES)) return;
+    if (self.preview || self.dismissedFull || self.forceFull || !cfgBool(@"hideDefault", YES)) return;
     if (self.incoming && !self.connected) return;           // cuộc gọi đến chưa nghe: để iOS xử lý
     if (![[self frontmostBundle] isEqualToString:@"com.apple.InCallService"] || [self isLocked]) { self.fullSince = nil; return; }
     if (!self.fullSince) { self.fullSince = [NSDate date]; return; }
@@ -398,7 +418,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 
 - (BOOL)shouldHideForSystemUI {
     if (self.preview) return NO;
-    if ([self isLocked]) return YES;   // màn hình khoá: iOS đã có giao diện đầy đủ, không hiện khung cho khỏi chơ vơ
+    if ([self isLocked]) return !QDCallCardSuppressSystemUI();   // khoá máy: thu gọn như NiceCall (ẩn UI iOS) hoặc ẩn khung nếu tắt
     if (cfgBool(@"showOnFull", YES)) return NO;   // mặc định: hiện cả trên màn hình cuộc gọi đầy đủ
     @try {
         id sb = UIApplication.sharedApplication;
@@ -426,6 +446,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 }
 
 - (void)tickUpdate {
+    QDCallCardRefreshSystemUI();
     if (self.uid && !self.preview) [self maybeDismissFullScreen];
     BOOL hide = [self shouldHideForSystemUI];
     self.card.alpha = hide ? 0 : 1;
@@ -907,4 +928,24 @@ void QDCallCardSetup(void) {
                                     CFSTR("com.htpn.crxs.start.telephony"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccRecStop,
                                     CFSTR("com.htpn.crxs.stop"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+}
+
+
+// ===== Thu gọn giao diện cuộc gọi iOS (kể cả màn hình khoá / cuộc gọi đến), kiểu NiceCall =====
+static NSHashTable *qdOverlays;
+BOOL QDCallCardSuppressSystemUI(void) {
+    QDCallCard *c = QDCallCard.shared;
+    return c.uid != nil && !c.preview && !c.forceFull && cfgBool(@"card", YES) && cfgBool(@"hideDefault", YES);
+}
+void QDCallCardApplyOverlay(UIViewController *vc) {
+    if (!vc) return;
+    if (!qdOverlays) qdOverlays = [NSHashTable weakObjectsHashTable];
+    [qdOverlays addObject:vc];
+    BOOL h = QDCallCardSuppressSystemUI();
+    if (!vc.isViewLoaded) return;
+    vc.view.alpha = h ? 0 : 1;
+    vc.view.userInteractionEnabled = !h;
+}
+void QDCallCardRefreshSystemUI(void) {
+    for (UIViewController *vc in qdOverlays.allObjects) QDCallCardApplyOverlay(vc);
 }

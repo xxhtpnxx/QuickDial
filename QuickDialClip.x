@@ -168,6 +168,14 @@ static void blkSetup(void) {
 }
 
 extern void QDCallCardSetup(void);
+extern void QDCallCardApplyOverlay(UIViewController *vc);
+
+// Màn hình cuộc gọi đầy đủ của iOS (khoá máy / cuộc gọi đến) -> ẩn, chỉ còn khung Phone Magic
+%hook SBInCallTransientOverlayViewController
+- (void)viewWillAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
+- (void)viewDidAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
+- (void)viewDidLayoutSubviews { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
+%end
 
 %ctor {
     blkSetup();

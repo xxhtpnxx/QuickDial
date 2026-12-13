@@ -302,7 +302,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.imageView.tintColor = UIColor.systemGreenColor;
                 return cell;
             }
-            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Ẩn màn hình gọi mặc định (chỉ còn khung)", @"hideDefault"],
+            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Thu gọn màn hình gọi iOS, kể cả khoá máy (giữ lâu khung để mở lại)", @"hideDefault"],
                               @[@"Hiện cả trên màn hình cuộc gọi đầy đủ", @"showOnFull"],
                               @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
                               @[@"Bảng nhanh sau cuộc gọi", @"afterSheet"], @[@"Ẩn chấm REC riêng của Ghi âm XS", @"hideCRXS"]];
