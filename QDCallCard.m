@@ -247,6 +247,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic) BOOL forceFull;
 @property (nonatomic) BOOL minimized;                // kéo khung lên/xuống mép -> thu thành nút tròn
 @property (nonatomic, strong) UIButton *bubble;
+@property (nonatomic, strong) UIView *dock;          // 8 nút tách khỏi khung (kiểu B / G)
+@property (nonatomic, strong) NSArray<NSString *> *quickTitles;
 @property (nonatomic) BOOL bubbleBottom;
 @property (nonatomic) NSInteger logTicks;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
@@ -307,6 +309,11 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     [bb addTarget:self action:@selector(restoreFromBubble) forControlEvents:UIControlEventTouchUpInside];
     [vc.view addSubview:bb];
     self.bubble = bb;
+    UIView *dk = [UIView new];
+    dk.hidden = YES;
+    dk.layer.cornerCurve = kCACornerCurveContinuous;
+    [vc.view insertSubview:dk belowSubview:c];
+    self.dock = dk;
 
     UIButton *(^round)(void) = ^UIButton *{
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -374,6 +381,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         [qs addObject:b];
     }
     self.quick = qs;
+    NSMutableArray *tt = [NSMutableArray array]; for (NSArray *d in defs) [tt addObject:d[1]];
+    self.quickTitles = tt;
 
     // Bàn phím gửi số cho tổng đài (DTMF)
     UIView *pad = [UIView new];
@@ -477,7 +486,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     NSTimeInterval dur = self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0;
     BOOL incoming = self.incoming;
     self.uid = nil; self.call = nil; self.connected = NO; self.forceFull = NO;
-    self.minimized = NO; self.bubble.hidden = YES; self.card.transform = CGAffineTransformIdentity;
+    self.minimized = NO; self.bubble.hidden = YES; self.dock.hidden = YES; self.card.transform = CGAffineTransformIdentity;
     QDCallCardRefreshSystemUI();
     // Quay lại app đang dùng trước khi gọi
     if (cfgBool(@"backAfter", NO) && self.prevApp.length && ![self isLocked]) {
@@ -591,6 +600,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.card.alpha = (hide || self.minimized) ? 0 : 1;
     self.card.userInteractionEnabled = !hide && !self.minimized;
     self.bubble.hidden = hide || !self.minimized;
+    self.dock.alpha = self.card.alpha;
+    self.dock.userInteractionEnabled = self.card.userInteractionEnabled;
     [self updateSub];
 }
 
@@ -700,6 +711,60 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.subLabel.attributedText = a;
 }
 
+// Bố trí 8 nút tách rời. Kích thước (btnSize) và bo góc (iconRadius) áp dụng cho mọi ô cùng lúc.
+- (void)layoutDock:(NSInteger)bst size:(CGFloat)bsz cardWidth:(CGFloat)cw light:(BOOL)LM {
+    BOOL show = bst != 0 && self.uid != nil;
+    self.dock.hidden = !show;
+    if (!show) {
+        for (NSUInteger i = 0; i < self.quick.count; i++) {   // trả lại chữ cho kiểu trong khung
+            UIButtonConfiguration *bc = self.quick[i].configuration;
+            if (!bc.title.length) { bc.title = self.quickTitles[i]; self.quick[i].configuration = bc; }
+        }
+        return;
+    }
+    CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
+    CGFloat gap = 6;
+    CGSize ds;
+    if (bst == 1) {   // B: 1 hàng 8 nút tròn trong thanh
+        CGFloat d = round(32 * bsz), pad = 6, g = 4;
+        for (NSUInteger i = 0; i < self.quick.count; i++)
+            self.quick[i].frame = CGRectMake(pad + i * (d + g), pad, d, d);
+        ds = CGSizeMake(2 * pad + 8 * d + 7 * g, 2 * pad + d);
+        self.dock.backgroundColor = LM ? [UIColor colorWithWhite:0.98 alpha:0.94] : [UIColor colorWithRed:0.12 green:0.12 blue:0.14 alpha:0.9];
+        self.dock.layer.cornerRadius = MIN(ds.height / 2, ir * 1.6 + pad);
+    } else {          // G: lưới 2 x 4 ô kính mờ tách rời
+        CGFloat tw = round(MIN((cw - 3 * gap) / 4, 64) * bsz), th = round(50 * bsz);
+        for (NSUInteger i = 0; i < self.quick.count; i++)
+            self.quick[i].frame = CGRectMake((i % 4) * (tw + gap), (i / 4) * (th + gap), tw, th);
+        ds = CGSizeMake(4 * tw + 3 * gap, 2 * th + gap);
+        self.dock.backgroundColor = UIColor.clearColor;
+        self.dock.layer.cornerRadius = 0;
+    }
+    self.dock.bounds = CGRectMake(0, 0, ds.width, ds.height);
+    for (NSUInteger i = 0; i < self.quick.count; i++) {
+        UIButton *b = self.quick[i];
+        BOOL en = (i <= 1) ? self.connected : (i == 2 ? YES : self.number.length > 0);
+        b.enabled = en; b.alpha = en ? 1 : 0.4;
+        UIButtonConfiguration *bc = b.configuration;
+        bc.title = bst == 1 ? nil : (i == 0 ? (self.muted ? @"Bật mic" : @"Tắt mic") : self.quickTitles[i]);
+        if (i == 0) bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 * MAX(0.8, bsz) weight:UIImageSymbolWeightMedium]];
+        bc.contentInsets = bst == 1 ? NSDirectionalEdgeInsetsZero : NSDirectionalEdgeInsetsMake(5, 2, 5, 2);
+        CGFloat w = b.frame.size.width;
+        bc.background.cornerRadius = bst == 1 ? MIN(w / 2, ir * 1.6) : ir * bsz;
+        UIColor *fg = bc.baseForegroundColor ?: UIColor.whiteColor;
+        if (bst == 2) {
+            UIVisualEffectView *fx = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:LM ? UIBlurEffectStyleSystemThinMaterialLight : UIBlurEffectStyleSystemThinMaterialDark]];
+            bc.background.customView = fx;
+            bc.background.backgroundColor = [fg colorWithAlphaComponent:0.14];
+        } else {
+            bc.background.customView = nil;
+            bc.background.backgroundColor = LM ? [fg colorWithAlphaComponent:0.15] : [UIColor colorWithRed:0.2 green:0.2 blue:0.23 alpha:1];
+        }
+        if (i == 1 && self.showPad) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.35];
+        b.configuration = bc;
+    }
+}
+
 - (void)render {
     if (!self.card) return;
     [self applyTheme];
@@ -746,15 +811,22 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.tagLabel.frame = CGRectMake(lx, ty + 42, lw, 18);
     self.tagLabel.hidden = !tag;
 
+    // Kiểu nút: 0 trong khung (mở rộng mới thấy), 1 thanh ngang dưới khung, 2 lưới kính mờ dưới khung
+    NSInteger bst = (NSInteger)cfgNum(@"btnStyle", 0, 0, 2);
+    CGFloat bsz = cfgNum(@"btnSize", 100, 60, 160) / 100.0;
+    UIView *qparent = bst == 0 ? self.more : self.dock;
+    for (UIButton *b in self.quick) if (b.superview != qparent) [qparent addSubview:b];
     // Phần mở rộng: 8 icon (2 hàng) ở trên, thông tin căn giữa bên dưới (ẩn nếu không có)
-    self.more.hidden = !self.expanded;
+    BOOL showMore = self.expanded;
+    self.more.hidden = !showMore;
+    [self layoutDock:bst size:bsz cardWidth:cw light:LM];
     if (self.expanded) {
         CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
         // Lưới icon luôn căn giữa khung; chỉnh lề hai bên + khoảng cách trong Cài đặt
         CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 6, 2, 16);
         CGFloat by = 0, bw = floor((cw - 2 * pad - 3 * gap) / 4), bh = 46;
         CGFloat gx = round((cw - (4 * bw + 3 * gap)) / 2);
-        for (NSUInteger i = 0; i < self.quick.count; i++) {
+        for (NSUInteger i = 0; i < self.quick.count && bst == 0; i++) {
             UIButton *b = self.quick[i];
             b.frame = CGRectMake(gx + (i % 4) * (bw + gap), by + (i / 4) * (bh + gap), bw, bh);
             BOOL en = (i <= 1) ? self.connected : (i == 2 ? YES : self.number.length > 0);
@@ -769,7 +841,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             if (i == 1) bc.background.backgroundColor = [UIColor colorWithWhite:LM ? 0 : 1 alpha:self.showPad ? 0.3 : 0.1];
             b.configuration = bc;
         }
-        CGFloat cy = by + 2 * bh + gap + 10;
+        CGFloat cy = bst == 0 ? by + 2 * bh + gap + 10 : 6;
         if (self.showPad) {
             self.infoLabel.hidden = YES;
             [self.more viewWithTag:77].frame = CGRectMake(14, cy, cw - 28, 0.5);
@@ -838,7 +910,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.leftBtn.layer.cornerRadius = rr;
     self.rightBtn.layer.cornerRadius = rr;
     CGFloat sc = cfgNum(@"cardScale", 100, 70, 130) / 100.0;
+    CGRect df = self.dock.bounds;
+    CGFloat dockY = y + h * sc + 8;
     [UIView animateWithDuration:0.18 animations:^{
+        self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
         if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
@@ -925,7 +1000,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)qPad {
     self.showPad = !self.showPad;
-    if (self.showPad) self.padLabel.text = @"";
+    if (self.showPad) { self.padLabel.text = @""; self.expanded = YES; }   // kiểu nút tách rời: mở khung để hiện bàn phím
     [self render];
 }
 - (void)padKey:(UIButton *)b {

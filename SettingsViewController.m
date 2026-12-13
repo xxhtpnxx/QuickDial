@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 20;
+        case QDSecCall: return 22;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -323,7 +323,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             if (ip.row >= 6 && ip.row <= 11) {
                 NSArray *sl = @[@[@"Vị trí dọc (pt)", @"cardY", @0, @-60, @600], @[@"Vị trí ngang (pt)", @"cardX", @0, @-120, @120],
                                 @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130],
-                                @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc icon bên trong", @"iconRadius", @9, @0, @22]];
+                                @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc các ô nút / icon", @"iconRadius", @9, @0, @22]];
                 NSArray *d = sl[ip.row - 6];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
             }
@@ -345,6 +345,37 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
                 }] forControlEvents:UIControlEventValueChanged];
                 cell.accessoryView = sw;
+                return cell;
+            }
+            if (ip.row == 20) return [self callSlider:@"Kích thước các ô nút (%)" key:@"btnSize" def:100 min:60 max:160];
+            if (ip.row == 21) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Kiểu 8 nút";
+                cell.detailTextLabel.text = @"Chỉnh cỡ + bo góc mọi ô cùng lúc bằng 2 thanh \"Kích thước các ô nút\" và \"Bo góc các ô nút\"";
+                cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+                CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("btnStyle"), CFSTR("com.tweak.quickdial.call")));
+                NSArray *names = @[@"Trong khung", @"Thanh ngang", @"Lưới kính mờ"];
+                NSInteger cur = MAX(0, MIN(2, v.integerValue));
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < 3; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        CFPreferencesSetAppValue(CFSTR("btnStyle"), (__bridge CFPropertyListRef)@(k), CFSTR("com.tweak.quickdial.call"));
+                        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+                        [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:21 inSection:QDSecCall]] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.tintColor = UIColor.systemGreenColor;
+                b.menu = [UIMenu menuWithTitle:@"Kiểu 8 nút" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
                 return cell;
             }
             if (ip.row == 19) {
