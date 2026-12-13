@@ -724,11 +724,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (!self.connected && !(self.incoming == NO)) return;
     NSInteger a = (NSInteger)cfgNum(key, d, 0, 5);
     switch (a) {
-        case 1: [self toggleSpeaker];
+        case 1: {
+            [self toggleSpeaker];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
                 [self toast:[self speakerOn] ? @"🔊 Loa: BẬT" : @"🔈 Loa: TẮT" color:UIColor.systemGreenColor];
             });
             break;
+        }
         case 2: [self qMute]; [self toast:self.muted ? @"🎙 Mic: TẮT" : @"🎙 Mic: BẬT" color:[UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1]]; break;
         case 3: self.expanded = !self.expanded; if (!self.expanded) self.showPad = NO; [self render]; break;
         case 4: self.showPad = YES; self.expanded = YES; self.padLabel.text = @""; [self render]; break;
