@@ -397,7 +397,9 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 }
 
 - (BOOL)shouldHideForSystemUI {
-    if (self.preview || cfgBool(@"showOnFull", YES)) return NO;   // mặc định: hiện cả trên màn hình cuộc gọi / khoá máy
+    if (self.preview) return NO;
+    if ([self isLocked]) return YES;   // màn hình khoá: iOS đã có giao diện đầy đủ, không hiện khung cho khỏi chơ vơ
+    if (cfgBool(@"showOnFull", YES)) return NO;   // mặc định: hiện cả trên màn hình cuộc gọi đầy đủ
     @try {
         id sb = UIApplication.sharedApplication;
         SEL fm = NSSelectorFromString(@"_accessibilityFrontMostApplication");

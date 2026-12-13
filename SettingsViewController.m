@@ -303,7 +303,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 return cell;
             }
             NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Ẩn màn hình gọi mặc định (chỉ còn khung)", @"hideDefault"],
-                              @[@"Hiện cả trên màn hình cuộc gọi / khoá máy", @"showOnFull"],
+                              @[@"Hiện cả trên màn hình cuộc gọi đầy đủ", @"showOnFull"],
                               @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
                               @[@"Bảng nhanh sau cuộc gọi", @"afterSheet"], @[@"Ẩn chấm REC riêng của Ghi âm XS", @"hideCRXS"]];
             NSString *key = rows[ip.row][1];
