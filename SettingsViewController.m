@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 35;
+        case QDSecCall: return 37;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -347,7 +347,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.accessoryView = sw;
                 return cell;
             }
-            if (ip.row == 20) return [self callSlider:@"Kích thước các ô nút (%)" key:@"btnSize" def:100 min:60 max:160];
+            if (ip.row == 20) return [self callSlider:@"Kích thước icon / ô nút (%)" key:@"btnSize" def:100 min:60 max:160];
             if (ip.row == 21) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
                 cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -707,6 +707,8 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
             return cell;
         }
         case 33: return [self callSlider:@"Độ đậm màu nền (%)" key:@"cardBgAlpha" def:97 min:30 max:100];
+        case 35: return [self callMenu:@"Kiểu icon khung mở thêm" key:@"iconShape" options:@[@"Chữ nhật", @"Tròn"] def:0];
+        case 36: return [self callSlider:@"Bo góc khung mở thêm" key:@"panelRadius" def:26 min:0 max:100];
         default: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = @"Dùng lại màu nền mặc định";

@@ -290,6 +290,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) UIButton *bubble;
 @property (nonatomic, strong) UIView *dock;          // 8 nút tách khỏi khung (kiểu B / G)
 @property (nonatomic, strong) NSArray<NSString *> *quickTitles, *quickIcons;
+@property (nonatomic, strong) NSArray<UILabel *> *quickCaps;   // chữ dưới icon tròn
 @property (nonatomic) BOOL bubbleBottom;
 @property (nonatomic) NSInteger logTicks;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
@@ -447,6 +448,16 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         [qs addObject:b];
     }
     self.quick = qs;
+    NSMutableArray *caps = [NSMutableArray array];
+    for (NSUInteger i = 0; i < qs.count; i++) {
+        UILabel *cl = [UILabel new];
+        cl.textAlignment = NSTextAlignmentCenter; cl.hidden = YES;
+        cl.adjustsFontSizeToFitWidth = YES; cl.minimumScaleFactor = 0.7;
+        cl.textColor = [qs[i] configuration].baseForegroundColor;
+        [m addSubview:cl];
+        [caps addObject:cl];
+    }
+    self.quickCaps = caps;
     NSMutableArray *tt = [NSMutableArray array]; for (NSArray *d in defs) [tt addObject:d[1]];
     self.quickTitles = tt;
     NSMutableArray *ics = [NSMutableArray array]; for (NSArray *d in defs) [ics addObject:d[0]];
@@ -1048,12 +1059,26 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         // Lưới icon luôn căn giữa khung; chỉnh lề hai bên + khoảng cách trong Cài đặt
         CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 12, 2, 24);
         CGFloat bsc = cfgNum(@"btnSize", 100, 60, 160) / 100.0;
-        CGFloat by = 2, bw = MIN(floor((cw - 2 * pad - 3 * gap) / 4), round(62 * bsc)), bh = round(44 * bsc);
+        BOOL round0 = (NSInteger)cfgNum(@"iconShape", 0, 0, 1) == 1;   // 0 chữ nhật, 1 tròn
+        CGFloat maxW = floor((cw - 2 * pad - 3 * gap) / 4);
+        CGFloat by = 2, bw = MIN(maxW, round(62 * bsc)), bh = round(44 * bsc);
+        CGFloat dia = MIN(maxW, round(44 * bsc)), capH = round(13 * MAX(0.8, bsc));
+        if (round0) { bw = MIN(maxW, MAX(dia, round(58 * bsc))); bh = dia + 2 + capH; }
         CGFloat gx = round((cw - (4 * bw + 3 * gap)) / 2);
+        if (bst != 0) for (UILabel *cl in self.quickCaps) cl.hidden = YES;
         for (NSUInteger i = 0; i < self.quick.count && bst == 0; i++) {
             UIButton *b = self.quick[i];
-            b.frame = CGRectMake(gx + (i % 4) * (bw + gap), by + (i / 4) * (bh + gap), bw, bh);
+            CGFloat cx0 = gx + (i % 4) * (bw + gap), cy0 = by + (i / 4) * (bh + gap);
+            UILabel *cap = self.quickCaps[i];
+            cap.hidden = !round0;
+            if (round0) {
+                b.frame = CGRectMake(cx0 + round((bw - dia) / 2), cy0, dia, dia);
+                cap.frame = CGRectMake(cx0 - 4, cy0 + dia + 2, bw + 8, capH);
+                cap.font = [UIFont systemFontOfSize:round(10 * bsc * 2) / 2 weight:UIFontWeightSemibold];
+                cap.text = i == 0 ? (self.muted ? @"Bật mic" : @"Tắt mic") : self.quickTitles[i];
+            } else b.frame = CGRectMake(cx0, cy0, bw, bh);
             BOOL en = (i <= 1) ? self.connected : (i == 2 ? YES : self.number.length > 0);
+            cap.alpha = en ? 1 : 0.4;
             b.enabled = en;
             b.alpha = en ? 1 : 0.4;
             UIButtonConfiguration *bc = b.configuration;
@@ -1077,6 +1102,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
                 if (self.muted) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];   // đang tắt mic: sáng đậm
             }
             if (i == 1 && self.showPad) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];
+            if (round0) {   // icon tròn: chỉ hình, chữ nằm dưới
+                bc.title = nil;
+                bc.background.cornerRadius = dia / 2;
+                bc.contentInsets = NSDirectionalEdgeInsetsZero;
+                bc.image = [UIImage systemImageNamed:(i == 0 && self.muted) ? @"mic.fill" : self.quickIcons[i]
+                                   withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:round(dia * 0.4) weight:UIImageSymbolWeightMedium]];
+            }
             b.configuration = bc;
         }
         CGFloat cy = bst == 0 ? by + 2 * bh + gap + 12 : 6;
@@ -1151,7 +1183,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGRect df = self.dock.bounds;
     CGFloat panelY = y + h * sc + 8;
     CGFloat dockY = panelY + (self.expanded ? panelH * sc + 8 : 0);
-    self.panel.layer.cornerRadius = MIN(MAX(panelH, 2) / 2, cfgNum(@"cardRadius", 26, 0, 100));
+    self.panel.layer.cornerRadius = MIN(MAX(panelH, 2) / 2, cfgNum(@"panelRadius", cfgNum(@"cardRadius", 26, 0, 100), 0, 100));
     [UIView animateWithDuration:0.18 animations:^{
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
         // Khung riêng cùng chiều ngang + cùng tỉ lệ với khung trên
@@ -1175,7 +1207,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     }
     self.preview = YES;
     self.uid = @"preview"; self.call = nil;
-    self.incoming = NO; self.connected = YES; self.everConnected = NO; self.expanded = NO;
+    self.incoming = NO; self.connected = YES; self.everConnected = NO; self.expanded = YES;   // xem thử: mở luôn khung icon
     self.number = @"0797806405"; self.name = nil; self.history = @"Lần thứ 4 · lần trước 12/12 19:11";
     self.connectDate = [NSDate dateWithTimeIntervalSinceNow:-84];
     self.recStart = [NSDate date];
