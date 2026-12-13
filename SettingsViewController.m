@@ -10,7 +10,7 @@
 
 typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
-@interface SettingsViewController () <UIDocumentPickerDelegate>
+@interface SettingsViewController () <UIDocumentPickerDelegate, UIColorPickerViewControllerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
 @property (nonatomic, strong) QDStorageInfo *storage;
 @end
@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 23;
+        case QDSecCall: return 35;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -409,6 +409,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.imageView.tintColor = UIColor.systemGreenColor;
                 return cell;
             }
+            if (ip.row >= 23) return [self callExtraCell:ip.row];
             if (ip.row == 22) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -537,6 +538,11 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecCall && ip.row == 32) {
+        [self pickCardColor];
+    } else if (ip.section == QDSecCall && ip.row == 34) {
+        qdCallSet(@"cardBg", nil, YES);
+        [tv reloadData];
     } else if (ip.section == QDSecCall && ip.row == 16) {
         CFPreferencesSetAppValue(CFSTR("cardX"), (__bridge CFNumberRef)@0, CFSTR("com.tweak.quickdial.call"));
         CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
@@ -627,6 +633,110 @@ static NSDictionary *QDDomainDump(NSString *dom) {
 }
 
 // Thanh kéo lưu vào com.tweak.quickdial.call, kéo tới đâu khung mẫu đổi theo tới đó
+#pragma mark Khung gọi: nút trái, cử chỉ, thông tin, màu nền
+
+static NSNumber *qdCallVal(NSString *k) {
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+    return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, CFSTR("com.tweak.quickdial.call")));
+}
+static void qdCallSet(NSString *k, id v, BOOL preview) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)v, CFSTR("com.tweak.quickdial.call"));
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+        preview ? CFSTR("com.tweak.quickdial/card-preview") : CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+}
+- (UITableViewCell *)callMenu:(NSString *)title key:(NSString *)key options:(NSArray<NSString *> *)opts def:(NSInteger)d {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = title;
+    NSNumber *v = qdCallVal(key);
+    NSInteger cur = v ? MAX(0, MIN((NSInteger)opts.count - 1, v.integerValue)) : d;
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSInteger k = 0; k < (NSInteger)opts.count; k++) {
+        UIAction *a = [UIAction actionWithTitle:opts[k] image:nil identifier:nil handler:^(UIAction *x) {
+            qdCallSet(key, @(k), YES);
+            [self.tableView reloadData];
+        }];
+        a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [items addObject:a];
+    }
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:[opts[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+    b.tintColor = UIColor.systemGreenColor;
+    b.menu = [UIMenu menuWithTitle:title children:items];
+    b.showsMenuAsPrimaryAction = YES;
+    [b sizeToFit];
+    cell.accessoryView = b;
+    return cell;
+}
+- (UITableViewCell *)callToggle:(NSString *)title sub:(NSString *)sub key:(NSString *)key def:(BOOL)d {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.text = title;
+    cell.detailTextLabel.text = sub;
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    UISwitch *sw = [UISwitch new];
+    sw.onTintColor = UIColor.systemGreenColor;
+    NSNumber *v = qdCallVal(key);
+    sw.on = v ? v.boolValue : d;
+    [sw addAction:[UIAction actionWithHandler:^(UIAction *a) { qdCallSet(key, @(((UISwitch *)a.sender).isOn), YES); }] forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = sw;
+    return cell;
+}
+- (UITableViewCell *)callExtraCell:(NSInteger)row {
+    NSArray *gest = @[@"Không", @"Loa ngoài", @"Tắt mic", @"Khung 8 icon", @"Bàn phím số", @"Giữ máy"];
+    switch (row) {
+        case 23: return [self callMenu:@"Nút tròn bên trái" key:@"leftAction" options:@[@"Loa ngoài", @"Tắt mic", @"Bàn phím số", @"Giữ máy", @"Nhắn tin"] def:0];
+        case 24: return [self callMenu:@"Vuốt phải" key:@"swipeR" options:gest def:1];
+        case 25: return [self callMenu:@"Vuốt trái" key:@"swipeL" options:gest def:2];
+        case 26: return [self callMenu:@"Vuốt xuống" key:@"swipeD" options:gest def:3];
+        case 27: return [self callToggle:@"Hiện thông tin cuộc gọi" sub:@"Nhà mạng · số lần gọi · ghi chú" key:@"infoShow" def:YES];
+        case 28: return [self callMenu:@"Vị trí thông tin" key:@"infoPos" options:@[@"Khung thu nhỏ", @"Khung mở ra"] def:0];
+        case 29: return [self callToggle:@"Ảnh đại diện" sub:@"Ảnh danh bạ, không có thì chữ cái đầu" key:@"avatar" def:YES];
+        case 30: return [self callToggle:@"Cảnh báo số rác" sub:@"Trùng đầu số chặn: viền đỏ · số quốc tế: nhắc cam" key:@"spamWarn" def:YES];
+        case 31: return [self callToggle:@"Thời lượng có màu" sub:@"< 1 phút xanh · > 5 phút cam · > 15 phút đỏ" key:@"durColor" def:YES];
+        case 32: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            cell.textLabel.text = @"Màu nền khung (bảng màu)";
+            NSString *hx = (NSString *)qdCallVal(@"cardBg");
+            cell.detailTextLabel.text = [hx isKindOfClass:NSString.class] ? hx : @"Theo giao diện";
+            UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
+            sw.layer.cornerRadius = 13; sw.layer.borderWidth = 1; sw.layer.borderColor = UIColor.separatorColor.CGColor;
+            sw.backgroundColor = [hx isKindOfClass:NSString.class] ? [self colorFromHex:hx] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1];
+            cell.accessoryView = sw;
+            return cell;
+        }
+        case 33: return [self callSlider:@"Độ đậm màu nền (%)" key:@"cardBgAlpha" def:97 min:30 max:100];
+        default: {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.textLabel.text = @"Dùng lại màu nền mặc định";
+            cell.textLabel.textColor = UIColor.systemRedColor;
+            return cell;
+        }
+    }
+}
+- (UIColor *)colorFromHex:(NSString *)hx {
+    unsigned v = 0; [[NSScanner scannerWithString:[hx substringFromIndex:1]] scanHexInt:&v];
+    return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
+}
+- (void)pickCardColor {
+    UIColorPickerViewController *cp = [UIColorPickerViewController new];
+    cp.delegate = self;
+    cp.supportsAlpha = NO;
+    cp.title = @"Màu nền khung gọi";
+    NSString *hx = (NSString *)qdCallVal(@"cardBg");
+    cp.selectedColor = [hx isKindOfClass:NSString.class] ? [self colorFromHex:hx] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1];
+    [self presentViewController:cp animated:YES completion:nil];
+}
+- (void)saveCardColor:(UIColor *)c {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    NSString *hx = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(MAX(0, MIN(1, r)) * 255), (int)lround(MAX(0, MIN(1, g)) * 255), (int)lround(MAX(0, MIN(1, b)) * 255)];
+    qdCallSet(@"cardBg", hx, YES);
+}
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self saveCardColor:vc.selectedColor]; }
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self saveCardColor:vc.selectedColor]; [self.tableView reloadData]; }
+
 - (UITableViewCell *)callSlider:(NSString *)title key:(NSString *)key def:(double)def min:(double)lo max:(double)hi {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;

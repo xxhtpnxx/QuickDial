@@ -107,6 +107,34 @@ static NSString *ccContactName(NSString *n) {
     } @catch (NSException *e) { return nil; }
 }
 
+static UIImage *ccContactThumb(NSString *n) {
+    if (n.length < 3 || [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] != CNAuthorizationStatusAuthorized) return nil;
+    @try {
+        NSPredicate *p = [CNContact predicateForContactsMatchingPhoneNumber:[CNPhoneNumber phoneNumberWithStringValue:n]];
+        CNContact *c = [[CNContactStore new] unifiedContactsMatchingPredicate:p keysToFetch:@[CNContactThumbnailImageDataKey] error:nil].firstObject;
+        return c.thumbnailImageData ? [UIImage imageWithData:c.thumbnailImageData] : nil;
+    } @catch (NSException *e) { return nil; }
+}
+// Cảnh báo số rác: trùng đầu số trong danh sách chặn -> đỏ; số quốc tế khác +84 -> cam
+static NSString *ccSpam(NSString *raw, NSString *norm, BOOL *red) {
+    *red = NO;
+    if (![raw isKindOfClass:NSString.class]) return nil;
+    NSMutableString *d = [NSMutableString string];
+    for (NSUInteger i = 0; i < raw.length; i++) { unichar c = [raw characterAtIndex:i]; if ((c >= '0' && c <= '9') || (c == '+' && !d.length)) [d appendFormat:@"%C", c]; }
+    if ([d hasPrefix:@"00"]) d = [[@"+" stringByAppendingString:[d substringFromIndex:2]] mutableCopy];
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.block"));
+    NSArray *pf = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("blockPrefixes"), CFSTR("com.tweak.quickdial.block")));
+    if ([pf isKindOfClass:NSArray.class]) for (NSString *p0 in pf) {
+        if (![p0 isKindOfClass:NSString.class]) continue;
+        NSString *p = [p0 stringByReplacingOccurrencesOfString:@" " withString:@""];
+        if (!p.length) continue;
+        BOOL hit = [p hasPrefix:@"+"] ? [d hasPrefix:p] : ([norm hasPrefix:p] || [d hasPrefix:p]);
+        if (hit) { *red = YES; return [@"⚠ Nghi số rác · đầu số " stringByAppendingString:p]; }
+    }
+    if ([d hasPrefix:@"+"] && ![d hasPrefix:@"+84"] && d.length > 4) return [NSString stringWithFormat:@"🌐 Số quốc tế · %@", [d substringToIndex:MIN((NSUInteger)4, d.length)]];
+    return nil;
+}
+
 // Lịch sử với số này: số lần gọi, lần gần nhất (đọc thẳng CallHistory)
 static NSString *ccHistory(NSString *n) {
     if (n.length < 3) return nil;
@@ -243,6 +271,12 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
 @property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel, *footLabel;
 @property (nonatomic, strong) UIView *footSep;
+@property (nonatomic, strong) UIView *panel;              // khung riêng chứa 8 icon (vuốt xuống / chạm)
+@property (nonatomic, strong) UIImageView *avatarView;
+@property (nonatomic, strong) UILabel *avatarInit, *infoTop, *warnLabel, *toastLabel;
+@property (nonatomic, strong) UIImage *avatarImg;
+@property (nonatomic, copy) NSString *rawNumber, *spamText;
+@property (nonatomic) BOOL spamRed, held;
 @property (nonatomic, strong) NSArray<UIButton *> *quick;
 @property (nonatomic, strong) id call;
 @property (nonatomic, copy) NSString *uid, *number, *name, *history;
@@ -346,11 +380,33 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.tagLabel = lbl([UIFont systemFontOfSize:13 weight:UIFontWeightSemibold], UIColor.systemPinkColor);
     self.footLabel = lbl([UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold], [UIColor colorWithRed:0.25 green:0.9 blue:0.85 alpha:1]);
     self.footSep = [UIView new];
+    self.footSep.hidden = YES;
     [c addSubview:self.footSep];
+    self.infoTop = lbl([UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium], [UIColor colorWithWhite:0.74 alpha:1]);
+    self.infoTop.numberOfLines = 2;
+    self.warnLabel = lbl([UIFont systemFontOfSize:11.5 weight:UIFontWeightBold], UIColor.systemRedColor);
+    UIImageView *av = [UIImageView new];
+    av.clipsToBounds = YES; av.layer.cornerRadius = 16; av.contentMode = UIViewContentModeScaleAspectFill;
+    UILabel *ai = [UILabel new];
+    ai.textAlignment = NSTextAlignmentCenter; ai.textColor = UIColor.whiteColor;
+    ai.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+    ai.frame = CGRectMake(0, 0, 32, 32);
+    [av addSubview:ai];
+    [c addSubview:av];
+    self.avatarView = av; self.avatarInit = ai;
 
     UIView *m = [UIView new];
     m.hidden = YES;
-    [c addSubview:m];
+    UIView *pn = [UIView new];
+    pn.hidden = YES;
+    pn.layer.cornerRadius = 24; pn.layer.cornerCurve = kCACornerCurveContinuous;
+    pn.layer.shadowColor = UIColor.blackColor.CGColor; pn.layer.shadowOpacity = 0.4; pn.layer.shadowRadius = 14; pn.layer.shadowOffset = CGSizeMake(0, 6);
+    UISwipeGestureRecognizer *up = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(closePanel)];
+    up.direction = UISwipeGestureRecognizerDirectionUp;
+    [pn addGestureRecognizer:up];
+    [c.superview addSubview:pn];
+    self.panel = pn;
+    [pn addSubview:m];
     self.more = m;
     UIView *line = [UIView new];
     line.backgroundColor = [UIColor colorWithWhite:1 alpha:0.15];
@@ -451,7 +507,11 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         NSString *raw = ccKV(ccKV(call, @"handle"), @"value");
         if (![raw isKindOfClass:NSString.class]) raw = ccKV(call, @"destinationID");
         self.number = ccNorm(raw);
-        self.name = nil; self.history = nil;
+        self.rawNumber = [raw isKindOfClass:NSString.class] ? raw : nil;
+        self.name = nil; self.history = nil; self.avatarImg = nil; self.held = NO;
+        BOOL red = NO;
+        self.spamText = cfgBool(@"spamWarn", YES) ? ccSpam(raw, self.number, &red) : nil;
+        self.spamRed = red;
         if (voip) {
             // Cuộc gọi qua app (Zalo, Messenger…): tên hiển thị từ CallKit, ID không phải số điện thoại
             NSString *dn = ccVoipName(call, [raw isKindOfClass:NSString.class] ? raw : nil);
@@ -468,9 +528,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         NSString *n = self.number;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSString *nm = ccContactName(n), *h = ccHistory(n);
+            UIImage *th = ccContactThumb(n);
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (![n isEqualToString:self.number]) return;
-                self.name = nm; self.history = h;
+                self.name = nm; self.history = h; self.avatarImg = th;
                 [self render];
             });
         });
@@ -496,7 +557,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     NSTimeInterval dur = self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0;
     BOOL incoming = self.incoming;
     self.uid = nil; self.call = nil; self.connected = NO; self.forceFull = NO;
-    self.minimized = NO; self.bubble.hidden = YES; self.dock.hidden = YES; self.card.transform = CGAffineTransformIdentity;
+    self.minimized = NO; self.bubble.hidden = YES; self.dock.hidden = YES; self.panel.hidden = YES; self.expanded = NO; self.card.transform = CGAffineTransformIdentity;
     QDCallCardRefreshSystemUI();
     // Quay lại app đang dùng trước khi gọi
     if (cfgBool(@"backAfter", NO) && self.prevApp.length && ![self isLocked]) {
@@ -611,6 +672,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.card.userInteractionEnabled = !hide && !self.minimized;
     self.bubble.hidden = hide || !self.minimized;
     self.dock.alpha = self.card.alpha;
+    self.panel.alpha = self.card.alpha;
+    self.panel.userInteractionEnabled = self.card.userInteractionEnabled;
     self.dock.userInteractionEnabled = self.card.userInteractionEnabled;
     [self updateSub];
 }
@@ -620,25 +683,90 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 - (void)panCard:(UIPanGestureRecognizer *)g {
     if (self.preview) return;
     CGPoint t = [g translationInView:self.card.superview];
+    BOOL horiz = fabs(t.x) > fabs(t.y);
     if (g.state == UIGestureRecognizerStateChanged) {
-        self.card.transform = CGAffineTransformMakeTranslation(0, t.y);
-        self.card.alpha = MAX(0.35, 1 - fabs(t.y) / 400);
+        if (horiz) self.card.transform = CGAffineTransformMakeTranslation(t.x * 0.45, 0);
+        else {
+            self.card.transform = CGAffineTransformMakeTranslation(0, t.y);
+            self.card.alpha = MAX(0.35, 1 - fabs(t.y) / 400);
+        }
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
-        CGRect f = CGRectOffset(self.card.frame, 0, 0);
+        CGRect f = self.card.frame;
         CGFloat H = UIScreen.mainScreen.bounds.size.height;
-        CGFloat vy = [g velocityInView:self.card.superview].y;
-        BOOL toTop = CGRectGetMinY(f) < 40 || vy < -900;
-        BOOL toBottom = CGRectGetMaxY(f) > H - 70 || vy > 1400;
-        if (toTop || toBottom) {
-            self.bubbleBottom = toBottom && !toTop;
-            [self minimize];
-        } else {
+        CGPoint v = [g velocityInView:self.card.superview];
+        void (^back)(void) = ^{
             [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0 options:0 animations:^{
                 self.card.transform = CGAffineTransformIdentity; self.card.alpha = 1;
             } completion:nil];
+        };
+        if (horiz && (fabs(t.x) > 50 || fabs(v.x) > 700)) {   // vuốt trái / phải
+            back();
+            [self doGesture:t.x > 0 ? @"swipeR" : @"swipeL" def:t.x > 0 ? 1 : 2];
+            return;
         }
+        BOOL toTop = CGRectGetMinY(f) < 12 || v.y < -1300;
+        BOOL toBottom = CGRectGetMaxY(f) > H - 70 || v.y > 1800;
+        if (toTop || toBottom) {
+            self.bubbleBottom = toBottom && !toTop;
+            [self minimize];
+        } else if (!horiz && t.y > 40) {                       // vuốt xuống
+            back();
+            [self doGesture:@"swipeD" def:3];
+        } else if (!horiz && t.y < -30 && self.expanded) {     // vuốt lên: đóng khung riêng
+            back();
+            [self closePanel];
+        } else back();
     }
 }
+
+// Việc cho cử chỉ: 0 không, 1 loa ngoài, 2 tắt mic, 3 khung 8 icon, 4 bàn phím số, 5 giữ máy
+- (void)doGesture:(NSString *)key def:(NSInteger)d {
+    if (!self.connected && !(self.incoming == NO)) return;
+    NSInteger a = (NSInteger)cfgNum(key, d, 0, 5);
+    switch (a) {
+        case 1: [self toggleSpeaker];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                [self toast:[self speakerOn] ? @"🔊 Loa: BẬT" : @"🔈 Loa: TẮT" color:UIColor.systemGreenColor];
+            });
+            break;
+        case 2: [self qMute]; [self toast:self.muted ? @"🎙 Mic: TẮT" : @"🎙 Mic: BẬT" color:[UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1]]; break;
+        case 3: self.expanded = !self.expanded; if (!self.expanded) self.showPad = NO; [self render]; break;
+        case 4: self.showPad = YES; self.expanded = YES; self.padLabel.text = @""; [self render]; break;
+        case 5: [self toggleHold]; [self toast:self.held ? @"⏸ Đang giữ máy" : @"▶️ Tiếp tục" color:UIColor.systemOrangeColor]; break;
+        default: break;
+    }
+    AudioServicesPlaySystemSound(1519);
+}
+- (void)closePanel {
+    if (!self.expanded) return;
+    self.expanded = NO; self.showPad = NO;
+    [self render];
+}
+- (void)toast:(NSString *)txt color:(UIColor *)c {
+    if (!self.toastLabel) {
+        UILabel *l = [UILabel new];
+        l.font = [UIFont systemFontOfSize:12 weight:UIFontWeightHeavy];
+        l.textColor = UIColor.blackColor; l.textAlignment = NSTextAlignmentCenter;
+        l.layer.cornerRadius = 11; l.clipsToBounds = YES;
+        [self.card.superview addSubview:l];
+        self.toastLabel = l;
+    }
+    UILabel *l = self.toastLabel;
+    l.text = txt; l.backgroundColor = c;
+    CGFloat w = [l sizeThatFits:CGSizeMake(300, 22)].width + 20;
+    l.frame = CGRectMake(CGRectGetMidX(self.card.frame) - w / 2, CGRectGetMinY(self.card.frame) - 12, w, 22);
+    [l.superview bringSubviewToFront:l];
+    l.alpha = 1;
+    [UIView animateWithDuration:0.3 delay:1.1 options:0 animations:^{ l.alpha = 0; } completion:nil];
+}
+- (void)toggleHold {
+    id c = ccCenter();
+    if (!self.call) return;
+    SEL s = NSSelectorFromString(self.held ? @"unholdCall:" : @"holdCall:");
+    @try { if ([c respondsToSelector:s]) { ((void (*)(id, SEL, id))objc_msgSend)(c, s, self.call); self.held = !self.held; } } @catch (NSException *e) {}
+    [self render];
+}
+
 - (void)minimize {
     CGRect b = UIScreen.mainScreen.bounds;
     CGFloat top = self.window.safeAreaInsets.top; if (top < 20) top = 59;
@@ -677,7 +805,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.window.overrideUserInterfaceStyle = L ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     UIColor *bg = L ? [UIColor colorWithWhite:0.98 alpha:0.97]
                 : ((t == 2 || t == 3) ? [UIColor colorWithWhite:0.05 alpha:0.97] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:0.97]);
+    id hx = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("cardBg"), CALL_DOMAIN));   // màu nền tự chọn (#RRGGBB)
+    if ([hx isKindOfClass:NSString.class] && [hx length] == 7) {
+        unsigned v = 0; [[NSScanner scannerWithString:[hx substringFromIndex:1]] scanHexInt:&v];
+        bg = [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:cfgNum(@"cardBgAlpha", 97, 30, 100) / 100.0];
+    }
     self.card.backgroundColor = bg;
+    self.panel.backgroundColor = bg;
     self.card.layer.shadowOpacity = L ? 0.25 : 0.45;
     UIColor *fg = L ? UIColor.blackColor : UIColor.whiteColor;
     self.nameLabel.textColor = fg;
@@ -714,9 +848,19 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"REC  " attributes:@{
                 NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightHeavy], NSForegroundColorAttributeName: red}]];
         }
-        [a appendAttributedString:[[NSAttributedString alloc] initWithString:[self mmss:-self.connectDate.timeIntervalSinceNow]
-                                                                  attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: g}]];
-        if (self.muted) [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"  · Tắt mic" attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.systemOrangeColor}]];
+        NSTimeInterval secs = -self.connectDate.timeIntervalSinceNow;
+        UIColor *tc = g;
+        if (cfgBool(@"durColor", YES)) {   // < 1 phút xanh · > 5 phút cam · > 15 phút đỏ
+            if (secs < 60) tc = [UIColor colorWithRed:0.19 green:0.82 blue:0.35 alpha:1];
+            else if (secs >= 900) tc = [UIColor colorWithRed:1 green:0.27 blue:0.23 alpha:1];
+            else if (secs >= 300) tc = [UIColor colorWithRed:1 green:0.62 blue:0.04 alpha:1];
+        }
+        UIFont *fb = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+        [a appendAttributedString:[[NSAttributedString alloc] initWithString:[self mmss:secs]
+                                                                  attributes:@{NSFontAttributeName: fb, NSForegroundColorAttributeName: tc}]];
+        UIColor *purple = [UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1];
+        if (self.muted) [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"  🎙 Tắt mic" attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: purple}]];
+        if (self.held) [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"  ⏸ Giữ máy" attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.systemOrangeColor}]];
     }
     self.subLabel.attributedText = a;
 }
@@ -805,42 +949,85 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     } else {
         BOOL spk = [self speakerOn];
         UIColor *fgc = LM ? UIColor.blackColor : UIColor.whiteColor, *bgc = LM ? UIColor.whiteColor : UIColor.blackColor;
-        self.leftBtn.backgroundColor = spk ? fgc : [fgc colorWithAlphaComponent:LM ? 0.08 : 0.15];
-        self.leftBtn.tintColor = spk ? bgc : fgc;
-        [self.leftBtn setImage:[UIImage systemImageNamed:@"speaker.wave.2.fill" withConfiguration:ic] forState:UIControlStateNormal];
+        // Nút tròn bên trái tuỳ chọn: 0 loa, 1 tắt mic, 2 bàn phím số, 3 giữ máy, 4 nhắn tin
+        NSInteger la = (NSInteger)cfgNum(@"leftAction", 0, 0, 4);
+        NSArray *icons = @[@"speaker.wave.2.fill", self.muted ? @"mic.slash.fill" : @"mic.fill", @"circle.grid.3x3.fill", self.held ? @"play.fill" : @"pause.fill", @"message.fill"];
+        BOOL act = la == 0 ? spk : (la == 1 ? self.muted : (la == 2 ? (self.showPad && self.expanded) : (la == 3 ? self.held : NO)));
+        UIColor *actC = la == 1 ? [UIColor colorWithRed:0.75 green:0.35 blue:0.95 alpha:1] : (la == 3 ? UIColor.systemOrangeColor : fgc);
+        self.leftBtn.backgroundColor = act ? actC : [fgc colorWithAlphaComponent:LM ? 0.08 : 0.15];
+        self.leftBtn.tintColor = act ? (la == 0 ? bgc : UIColor.whiteColor) : fgc;
+        [self.leftBtn setImage:[UIImage systemImageNamed:icons[la] withConfiguration:ic] forState:UIControlStateNormal];
         self.rightBtn.backgroundColor = UIColor.systemRedColor;
         self.rightBtn.tintColor = UIColor.whiteColor;
         [self.rightBtn setImage:[UIImage systemImageNamed:@"phone.down.fill" withConfiguration:ic] forState:UIControlStateNormal];
     }
     if (self.incoming && !self.connected) self.leftBtn.tintColor = UIColor.whiteColor;
 
-    CGFloat h = tag ? 78 : 64;
-    self.leftBtn.frame = CGRectMake(12, (h - 46) / 2, 46, 46);
-    self.rightBtn.frame = CGRectMake(cw - 58, (h - 46) / 2, 46, 46);
-    CGFloat lx = 66, lw = cw - 132;
-    CGFloat ty = tag ? 9 : 10;
-    self.nameLabel.frame = CGRectMake(lx, ty, lw, 24);
-    self.subLabel.frame = CGRectMake(lx, ty + 24, lw, 18);
-    self.tagLabel.frame = CGRectMake(lx, ty + 42, lw, 18);
+    // ---- Bố cục khung trên: tên (+ ảnh) / nhãn / cảnh báo / thông tin / dòng chữ; 2 nút tròn luôn giữa theo chiều dọc ----
+    CGFloat lx = 64, lw = cw - 128, yy = 9;
+    BOOL ava = cfgBool(@"avatar", YES);
+    self.avatarView.hidden = !ava;
+    if (ava) {
+        CGFloat nw = MAX([self.nameLabel sizeThatFits:CGSizeMake(999, 24)].width, [self.subLabel sizeThatFits:CGSizeMake(999, 18)].width);
+        nw = MIN(nw, lw - 40);
+        CGFloat gx = lx + round((lw - (40 + nw)) / 2);
+        self.avatarView.frame = CGRectMake(gx, yy + 5, 32, 32);
+        self.avatarView.image = self.avatarImg;
+        self.avatarView.backgroundColor = self.avatarImg ? UIColor.clearColor : [UIColor colorWithRed:1 green:0.45 blue:0.53 alpha:1];
+        NSString *nm = self.name ?: @"";
+        NSMutableString *ini = [NSMutableString string];
+        for (NSString *w in [[nm componentsSeparatedByString:@" · "].firstObject componentsSeparatedByString:@" "])
+            if (w.length && ini.length < 2) [ini appendString:[[w substringToIndex:1] uppercaseString]];
+        self.avatarInit.text = self.avatarImg ? @"" : (ini.length ? ini : @"#");
+        self.nameLabel.textAlignment = self.subLabel.textAlignment = NSTextAlignmentLeft;
+        self.nameLabel.frame = CGRectMake(gx + 40, yy, nw, 24);
+        self.subLabel.frame = CGRectMake(gx + 40, yy + 24, nw, 18);
+    } else {
+        self.nameLabel.textAlignment = self.subLabel.textAlignment = NSTextAlignmentCenter;
+        self.nameLabel.frame = CGRectMake(lx, yy, lw, 24);
+        self.subLabel.frame = CGRectMake(lx, yy + 24, lw, 18);
+    }
+    yy += 44;
     self.tagLabel.hidden = !tag;
-
-    // Dòng chữ riêng: 0 = ngay dưới hàng tên (luôn hiện), 1 = cuối phần thông tin (khi mở rộng)
+    if (tag) { self.tagLabel.frame = CGRectMake(lx, yy, lw, 17); yy += 17; }
+    self.warnLabel.hidden = !self.spamText;
+    if (self.spamText) {
+        self.warnLabel.text = self.spamText;
+        self.warnLabel.textColor = self.spamRed ? UIColor.systemRedColor : UIColor.systemOrangeColor;
+        self.warnLabel.frame = CGRectMake(lx - 8, yy, lw + 16, 16); yy += 17;
+    }
+    // Thông tin: bật/tắt; vị trí 0 = khung thu nhỏ (trên), 1 = khung mở ra (dưới 8 icon)
+    BOOL infoOn = cfgBool(@"infoShow", YES);
+    NSInteger infoPos = (NSInteger)cfgNum(@"infoPos", 0, 0, 1);
+    NSMutableArray *it = [NSMutableArray array];
+    NSString *car0 = ccCarrier(self.number);
+    if (car0) [it addObject:car0];
+    if (self.history) [it addObject:self.history];
+    NSString *note0 = ccNote(self.number);
+    if (note0) [it addObject:[@"📝 " stringByAppendingString:note0]];
+    BOOL infoTopOn = infoOn && infoPos == 0 && it.count;
+    self.infoTop.hidden = !infoTopOn;
+    if (infoTopOn) {
+        self.infoTop.text = [it componentsJoinedByString:@" · "];
+        self.infoTop.textColor = [UIColor colorWithWhite:LM ? 0.3 : 0.74 alpha:1];
+        CGFloat ih = MIN(28, ceil([self.infoTop sizeThatFits:CGSizeMake(lw + 16, 40)].height));
+        self.infoTop.frame = CGRectMake(lx - 8, yy + 1, lw + 16, ih); yy += ih + 3;
+    }
     NSString *footer = ccFooter();
     BOOL footTop = footer && (NSInteger)cfgNum(@"footerPos", 0, 0, 1) == 0;
     self.footLabel.hidden = !footTop;
-    self.footSep.hidden = !footTop || self.expanded;
+    self.footSep.hidden = YES;
     if (footTop) {
         self.footLabel.text = footer;
-        self.footSep.backgroundColor = LM ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.15];
-        if (self.expanded) {
-            self.footLabel.frame = CGRectMake(14, h - 6, cw - 28, 18);
-            h += 14;
-        } else {
-            self.footSep.frame = CGRectMake(14, h, cw - 28, 0.5);
-            self.footLabel.frame = CGRectMake(14, h + 4, cw - 28, 18);
-            h += 26;
-        }
+        self.footLabel.frame = CGRectMake(lx - 8, yy + 1, lw + 16, 16); yy += 18;
     }
+    CGFloat h = MAX(64, yy + 8);
+    self.leftBtn.frame = CGRectMake(12, round((h - 46) / 2), 46, 46);
+    self.rightBtn.frame = CGRectMake(cw - 58, round((h - 46) / 2), 46, 46);
+    // Viền cảnh báo số rác
+    self.card.layer.borderWidth = self.spamRed ? 2 : 0;
+    self.card.layer.borderColor = UIColor.systemRedColor.CGColor;
+    self.card.layer.shadowColor = (self.spamRed ? UIColor.systemRedColor : UIColor.blackColor).CGColor;
 
     // Kiểu nút: 0 trong khung (mở rộng mới thấy), 1 thanh ngang dưới khung, 2 lưới kính mờ dưới khung
     NSInteger bst = (NSInteger)cfgNum(@"btnStyle", 0, 0, 2);
@@ -848,6 +1035,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     UIView *qparent = bst == 0 ? self.more : self.dock;
     for (UIButton *b in self.quick) if (b.superview != qparent) [qparent addSubview:b];
     // Phần mở rộng: 8 icon (2 hàng) ở trên, thông tin căn giữa bên dưới (ẩn nếu không có)
+    CGFloat panelH = 0;
     BOOL showMore = self.expanded;
     self.more.hidden = !showMore;
     [self layoutDock:bst size:bsz cardWidth:cw light:LM];
@@ -906,12 +1094,14 @@ void QDCallCardApplyOverlay(UIViewController *vc);
                     attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.56 alpha:1]}]];
                 [info appendAttributedString:[[NSAttributedString alloc] initWithString:v attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:LM ? 0.1 : 0.92 alpha:1]}]];
             };
-            if (self.name && self.number.length) line(@"Số", ccFormat(self.number));
-            NSString *car = ccCarrier(self.number);
-            if (car) line(@"Nhà mạng", car);
-            if (self.history) line(@"Đã gọi", self.history);
-            NSString *note = ccNote(self.number);
-            if (note) line(@"Ghi chú", note);
+            if (infoOn && infoPos == 1) {
+                if (self.name && self.number.length) line(@"Số", ccFormat(self.number));
+                NSString *car = ccCarrier(self.number);
+                if (car) line(@"Nhà mạng", car);
+                if (self.history) line(@"Đã gọi", self.history);
+                NSString *note = ccNote(self.number);
+                if (note) line(@"Ghi chú", note);
+            }
             [info addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:12.5] range:NSMakeRange(0, info.length)];
             // Dòng chữ riêng luôn nằm cuối (sửa trong Cài đặt; để trống = ẩn)
             if (footer.length && !footTop) {
@@ -935,18 +1125,22 @@ void QDCallCardApplyOverlay(UIViewController *vc);
                 cy -= 4;
             }
         }
-        self.more.frame = CGRectMake(0, h, cw, cy);
-        h += cy;
+        self.more.frame = CGRectMake(0, 10, cw, cy);
+        panelH = cy + 12;
     }
+    self.panel.hidden = !self.expanded || panelH < 24;
     self.card.layer.cornerRadius = cfgNum(@"cardRadius", 26, 0, 36);
     CGFloat rr = MIN(23, cfgNum(@"iconRadius", 9, 0, 22) * 2.5);
     self.leftBtn.layer.cornerRadius = rr;
     self.rightBtn.layer.cornerRadius = rr;
     CGFloat sc = cfgNum(@"cardScale", 100, 70, 130) / 100.0;
     CGRect df = self.dock.bounds;
-    CGFloat dockY = y + h * sc + 8;
+    CGFloat panelY = y + h * sc + 8;
+    CGFloat dockY = panelY + (self.expanded ? panelH + 8 : 0);
+    self.panel.layer.cornerRadius = MIN(30, cfgNum(@"cardRadius", 26, 0, 36));
     [UIView animateWithDuration:0.18 animations:^{
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
+        self.panel.frame = CGRectMake(x, panelY, cw, MAX(panelH, 1));
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
         if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
@@ -988,7 +1182,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)leftTapped {
     if (self.incoming && !self.connected) { [self endCall]; return; }
-    [self toggleSpeaker];
+    switch ((NSInteger)cfgNum(@"leftAction", 0, 0, 4)) {
+        case 1: [self qMute]; break;
+        case 2: self.showPad = !(self.showPad && self.expanded); self.expanded = self.showPad || self.expanded; if (self.showPad) self.padLabel.text = @""; [self render]; break;
+        case 3: [self toggleHold]; break;
+        case 4: if (self.number.length) [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"sms:" stringByAppendingString:self.number]] options:@{} completionHandler:nil]; break;
+        default: [self toggleSpeaker]; break;
+    }
 }
 - (void)rightTapped {
     if (self.incoming && !self.connected) {
