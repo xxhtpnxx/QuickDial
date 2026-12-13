@@ -404,7 +404,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (self.incoming && !self.connected) return;           // cuộc gọi đến chưa nghe: để iOS xử lý
     if (![[self frontmostBundle] isEqualToString:@"com.apple.InCallService"] || [self isLocked]) { self.fullSince = nil; return; }
     if (!self.fullSince) { self.fullSince = [NSDate date]; return; }
-    if (-self.fullSince.timeIntervalSinceNow < 0.7) return;  // đợi màn hình gọi hiện xong
+    if (-self.fullSince.timeIntervalSinceNow < 0.2) return;  // màn hình gọi đã bị làm trong suốt, đẩy xuống ngay
     self.dismissedFull = YES;
     NSString *back = self.prevApp;
     id sb = UIApplication.sharedApplication;
@@ -937,14 +937,28 @@ BOOL QDCallCardSuppressSystemUI(void) {
     QDCallCard *c = QDCallCard.shared;
     return c.uid != nil && !c.preview && !c.forceFull && cfgBool(@"card", YES) && cfgBool(@"hideDefault", YES);
 }
+// Màn hình gọi iOS sắp hiện mà khung chưa biết cuộc gọi -> lấy ngay từ TUCallCenter để ẩn từ khung hình đầu tiên
+static void QDCallCardCatchUp(void) {
+    QDCallCard *c = QDCallCard.shared;
+    if (c.uid || c.preview) return;
+    @try {
+        id cc = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("TUCallCenter"), NSSelectorFromString(@"sharedInstance"));
+        NSArray *calls = ccKV(cc, @"currentCalls");
+        if (![calls isKindOfClass:NSArray.class]) return;
+        for (id call in calls) { [c callChanged:call]; if (c.uid) break; }
+    } @catch (NSException *e) {}
+}
 void QDCallCardApplyOverlay(UIViewController *vc) {
     if (!vc) return;
+    QDCallCardCatchUp();
     if (!qdOverlays) qdOverlays = [NSHashTable weakObjectsHashTable];
     [qdOverlays addObject:vc];
     BOOL h = QDCallCardSuppressSystemUI();
     if (!vc.isViewLoaded) return;
     vc.view.alpha = h ? 0 : 1;
     vc.view.userInteractionEnabled = !h;
+    UIWindow *w = vc.view.window;
+    if (w && w != QDCallCard.shared.window) w.userInteractionEnabled = !h;   // chạm xuyên xuống màn hình bên dưới
 }
 void QDCallCardRefreshSystemUI(void) {
     for (UIViewController *vc in qdOverlays.allObjects) QDCallCardApplyOverlay(vc);
