@@ -1129,8 +1129,8 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
     if (m == 6) self.target = @"card", m = [self mode];
     QDBGView *pv = self.preview;
     pv.mode = m == 0 ? QDBGSolid : m;
-    pv.color1 = m == 0 ? ([self isApp] ? UIColor.blackColor : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1]) : QDColorFromHex([self get:@"1"], nil);
-    pv.color2 = QDColorFromHex([self get:@"2"], nil);
+    pv.color1 = m == 0 ? ([self isApp] ? UIColor.blackColor : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1]) : QDBGColorFromHex([self get:@"1"], nil);
+    pv.color2 = QDBGColorFromHex([self get:@"2"], nil);
     id d = [self get:@"Dim"];
     pv.dim = d ? [d doubleValue] / 100.0 : ([self isApp] ? 0.45 : 0.4);
     id a = [self isApp] ? nil : [self get:@"Alpha"];
@@ -1174,7 +1174,7 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
             cell.detailTextLabel.text = [hx isKindOfClass:NSString.class] ? hx : @"Mặc định";
             UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
             sw.layer.cornerRadius = 13; sw.layer.borderWidth = 1; sw.layer.borderColor = UIColor.separatorColor.CGColor;
-            sw.backgroundColor = QDColorFromHex(hx, ip.row == 1 ? [UIColor colorWithRed:0.16 green:0.08 blue:0.27 alpha:1] : [UIColor colorWithRed:0.04 green:0.23 blue:0.23 alpha:1]);
+            sw.backgroundColor = QDBGColorFromHex(hx, ip.row == 1 ? [UIColor colorWithRed:0.16 green:0.08 blue:0.27 alpha:1] : [UIColor colorWithRed:0.04 green:0.23 blue:0.23 alpha:1]);
             cell.accessoryView = sw;
             break;
         }
@@ -1216,7 +1216,7 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
         self.editingKey = ip.row == 1 ? @"1" : @"2";
         UIColorPickerViewController *cp = [UIColorPickerViewController new];
         cp.delegate = self; cp.supportsAlpha = NO;
-        cp.selectedColor = QDColorFromHex([self get:self.editingKey], UIColor.systemPurpleColor);
+        cp.selectedColor = QDBGColorFromHex([self get:self.editingKey], UIColor.systemPurpleColor);
         [self presentViewController:cp animated:YES completion:nil];
     } else if (ip.row == 3) {
         UIImagePickerController *ipc = [UIImagePickerController new];
@@ -1232,8 +1232,8 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
         [self set:@"Mode" value:@0];
     }
 }
-- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDHexFromColor(vc.selectedColor)]; }
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDHexFromColor(vc.selectedColor)]; }
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDBGHexFromColor(vc.selectedColor)]; }
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDBGHexFromColor(vc.selectedColor)]; }
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
     UIImage *im = info[UIImagePickerControllerOriginalImage];
     [picker dismissViewControllerAnimated:YES completion:nil];

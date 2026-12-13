@@ -1,13 +1,13 @@
 #import "QDBackground.h"
 #import <objc/runtime.h>
 
-UIColor *QDColorFromHex(NSString *hex, UIColor *fallback) {
+UIColor *QDBGColorFromHex(NSString *hex, UIColor *fallback) {
     if (![hex isKindOfClass:NSString.class] || hex.length < 7) return fallback;
     unsigned v = 0;
     [[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&v];
     return [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:1];
 }
-NSString *QDHexFromColor(UIColor *c) {
+NSString *QDBGHexFromColor(UIColor *c) {
     CGFloat r = 0, g = 0, b = 0, a = 0;
     [c getRed:&r green:&g blue:&b alpha:&a];
     return [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(MAX(0, MIN(1, r)) * 255),
@@ -123,8 +123,8 @@ static void qdApply(UIViewController *vc) {
         objc_setAssociatedObject(vc, kBGKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     bg.mode = mode;
-    bg.color1 = QDColorFromHex([ud stringForKey:@"set.appBg1"], nil);
-    bg.color2 = QDColorFromHex([ud stringForKey:@"set.appBg2"], nil);
+    bg.color1 = QDBGColorFromHex([ud stringForKey:@"set.appBg1"], nil);
+    bg.color2 = QDBGColorFromHex([ud stringForKey:@"set.appBg2"], nil);
     bg.dim = [ud objectForKey:@"set.appBgDim"] ? [ud doubleForKey:@"set.appBgDim"] / 100.0 : 0.45;
     bg.opacity = 1;
     bg.image = mode == QDBGImage ? [UIImage imageWithContentsOfFile:QDBGImagePath(@"app")] : nil;

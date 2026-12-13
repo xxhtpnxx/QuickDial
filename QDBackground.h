@@ -13,8 +13,8 @@ typedef NS_ENUM(NSInteger, QDBGMode) { QDBGDefault = 0, QDBGSolid, QDBGGradient,
 - (void)refresh;
 @end
 
-UIColor *QDColorFromHex(NSString *hex, UIColor *fallback);
-NSString *QDHexFromColor(UIColor *c);
+UIColor *QDBGColorFromHex(NSString *hex, UIColor *fallback);
+NSString *QDBGHexFromColor(UIColor *c);
 NSString *QDBGImagePath(NSString *target);   // /var/mobile/Library/PhoneMagic/<target>.jpg
 NSArray<NSString *> *QDBGModeNames(void);
 

@@ -839,8 +839,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     v.hidden = NO;
     host.backgroundColor = UIColor.clearColor;
     v.mode = mode;
-    v.color1 = QDColorFromHex(h1, nil);
-    v.color2 = QDColorFromHex(h2, nil);
+    v.color1 = QDBGColorFromHex(h1, nil);
+    v.color2 = QDBGColorFromHex(h2, nil);
     v.opacity = cfgNum([src stringByAppendingString:@"BgAlpha"], 97, 30, 100) / 100.0;
     v.dim = cfgNum([src stringByAppendingString:@"BgDim"], 40, 0, 90) / 100.0;
     if (mode == QDBGImage) {
