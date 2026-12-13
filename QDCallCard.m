@@ -289,7 +289,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic) BOOL minimized;                // kéo khung lên/xuống mép -> thu thành nút tròn
 @property (nonatomic, strong) UIButton *bubble;
 @property (nonatomic, strong) UIView *dock;          // 8 nút tách khỏi khung (kiểu B / G)
-@property (nonatomic, strong) NSArray<NSString *> *quickTitles;
+@property (nonatomic, strong) NSArray<NSString *> *quickTitles, *quickIcons;
 @property (nonatomic) BOOL bubbleBottom;
 @property (nonatomic) NSInteger logTicks;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
@@ -449,6 +449,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.quick = qs;
     NSMutableArray *tt = [NSMutableArray array]; for (NSArray *d in defs) [tt addObject:d[1]];
     self.quickTitles = tt;
+    NSMutableArray *ics = [NSMutableArray array]; for (NSArray *d in defs) [ics addObject:d[0]];
+    self.quickIcons = ics;
 
     // Bàn phím gửi số cho tổng đài (DTMF)
     UIView *pad = [UIView new];
@@ -967,7 +969,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
     // ---- Bố cục khung trên: tên (+ ảnh) / nhãn / cảnh báo / thông tin / dòng chữ; 2 nút tròn luôn giữa theo chiều dọc ----
     CGFloat lx = 64, lw = cw - 128, yy = 9;
-    BOOL ava = cfgBool(@"avatar", YES);
+    BOOL ava = cfgBool(@"avatar", YES) && (self.avatarImg || self.name.length);   // số lạ không tên: không hiện chữ "#"
     self.avatarView.hidden = !ava;
     if (ava) {
         CGFloat nw = MAX([self.nameLabel sizeThatFits:CGSizeMake(999, 24)].width, [self.subLabel sizeThatFits:CGSizeMake(999, 18)].width);
@@ -1059,9 +1061,19 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             bc.background.customView = nil;
             UIColor *fg = bc.baseForegroundColor ?: UIColor.whiteColor;
             bc.background.backgroundColor = UIColor.clearColor;
+            // Icon + chữ nhỏ/to theo "Kích thước các ô nút", chữ luôn 1 dòng
+            CGFloat fs = round(10 * bsc * 2) / 2;
+            bc.image = [UIImage systemImageNamed:self.quickIcons[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:round(13 * bsc) weight:UIImageSymbolWeightMedium]];
+            bc.imagePadding = MAX(1, round(3 * bsc));
+            bc.contentInsets = NSDirectionalEdgeInsetsMake(round(4 * bsc), 1, round(4 * bsc), 1);
+            bc.titleLineBreakMode = NSLineBreakByClipping;
+            bc.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
+                NSMutableDictionary *x = [a mutableCopy]; x[NSFontAttributeName] = [UIFont systemFontOfSize:fs weight:UIFontWeightSemibold]; return x;
+            };
+            bc.title = self.quickTitles[i];
             if (i == 0) {
                 bc.title = self.muted ? @"Bật mic" : @"Tắt mic";
-                bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]];
+                bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:round(13 * bsc) weight:UIImageSymbolWeightMedium]];
                 if (self.muted) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];   // đang tắt mic: sáng đậm
             }
             if (i == 1 && self.showPad) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];
@@ -1138,11 +1150,14 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGFloat sc = cfgNum(@"cardScale", 100, 70, 130) / 100.0;
     CGRect df = self.dock.bounds;
     CGFloat panelY = y + h * sc + 8;
-    CGFloat dockY = panelY + (self.expanded ? panelH + 8 : 0);
+    CGFloat dockY = panelY + (self.expanded ? panelH * sc + 8 : 0);
     self.panel.layer.cornerRadius = MIN(30, cfgNum(@"cardRadius", 26, 0, 36));
     [UIView animateWithDuration:0.18 animations:^{
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
+        // Khung riêng cùng chiều ngang + cùng tỉ lệ với khung trên
+        self.panel.transform = CGAffineTransformIdentity;
         self.panel.frame = CGRectMake(x, panelY, cw, MAX(panelH, 1));
+        if (sc != 1) self.panel.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, MAX(panelH, 1) * (sc - 1) / 2));
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
         if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
