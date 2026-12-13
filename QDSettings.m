@@ -42,6 +42,7 @@ UIColor *QDSettingColorToday(void) { return QDColorFromHex(get(@"set.colorToday"
 CGFloat QDSettingSearchHeight(void) { return round(clampF(get(@"set.searchHeight"), 28, 20, 40)); }
 CGFloat QDSettingSearchWidth(void)  { return round(clampF(get(@"set.searchWidth"), 100, 50, 100)); }
 CGFloat QDSettingSearchRadius(void) { return round(clampF(get(@"set.searchRadius"), 7, 0, 20)); }
+NSInteger QDSettingChipOrderStyle(void) { NSInteger x = [get(@"set.chipOrder") integerValue]; return (x >= 0 && x <= 3) ? x : 0; }
 NSInteger QDSettingSearchLine(void) { id v = get(@"set.searchLine"); NSInteger x = v ? [v integerValue] : 2; return (x >= 0 && x <= 3) ? x : 2; }
 
 NSInteger QDSettingHistoryLimit(void) {

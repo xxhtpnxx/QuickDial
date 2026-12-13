@@ -40,7 +40,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecTheme: return self.themeNames.count;
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
-        case QDSecChips: return 5;
+        case QDSecChips: return 6;
         case QDSecLayout: return 4;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
@@ -186,7 +186,31 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             if (ip.row == 1) return [self sliderCell:@"Chiều ngang (%)" key:@"set.chipWidth" value:QDSettingChipWidth() min:60 max:100];
             if (ip.row == 2) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
             if (ip.row == 3) return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
-            return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+            if (ip.row == 4) return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+            {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Kiểu số thứ tự";
+                NSArray *names = @[@"Viên neon", @"Huy hiệu góc ⓘ", @"Viên ghép số + ⓘ", @"Trước tên"];
+                NSInteger cur = QDSettingChipOrderStyle();
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < (NSInteger)names.count; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        QDSettingSet(@"set.chipOrder", @(k));
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecChips] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.tintColor = UIColor.systemGreenColor;
+                b.menu = [UIMenu menuWithTitle:@"Số thứ tự" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                return cell;
+            }
         case QDSecSearch:
             if (ip.row == 0) return [self sliderCell:@"Chiều cao (pt)" key:@"set.searchHeight" value:QDSettingSearchHeight() min:20 max:40];
             if (ip.row == 1) return [self sliderCell:@"Chiều ngang (%)" key:@"set.searchWidth" value:QDSettingSearchWidth() min:50 max:100];

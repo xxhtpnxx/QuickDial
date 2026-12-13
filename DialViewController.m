@@ -196,6 +196,10 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, copy) NSString *dialHandle;
 @property (nonatomic, assign) NSInteger handleType;
 @property (nonatomic, strong) UIButton *infoButton;
+@property (nonatomic, strong) UILabel *orderLabel;
+@property (nonatomic, strong) UIView *orderPill;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *orderCons;
+- (void)setOrder:(NSString *)n color:(UIColor *)col style:(NSInteger)st;
 @end
 
 @implementation QDRecentChip
@@ -237,8 +241,73 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
             [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
             [_subLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:0],
         ]];
+        _orderPill = [UIView new];
+        _orderPill.userInteractionEnabled = NO;
+        _orderPill.translatesAutoresizingMaskIntoConstraints = NO;
+        [self insertSubview:_orderPill belowSubview:_infoButton];
+        _orderLabel = [UILabel new];
+        _orderLabel.textAlignment = NSTextAlignmentCenter;
+        _orderLabel.userInteractionEnabled = NO;
+        _orderLabel.clipsToBounds = YES;
+        _orderLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_orderLabel];
     }
     return self;
+}
+// Số thứ tự cạnh ⓘ: 0 viên neon theo màu cuộc gọi, 1 huy hiệu đỏ trên góc ⓘ, 2 viên ghép "n ⓘ" viền neon, 3 không (đứng trước tên)
+- (void)setOrder:(NSString *)n color:(UIColor *)col style:(NSInteger)st {
+    if (self.orderCons) [NSLayoutConstraint deactivateConstraints:self.orderCons];
+    self.orderCons = nil;
+    self.orderLabel.hidden = self.orderPill.hidden = YES;
+    self.orderLabel.layer.shadowOpacity = 0;
+    self.orderLabel.layer.masksToBounds = YES;
+    if (st == 3 || !n.length) return;
+    UILabel *L = self.orderLabel; UIView *P = self.orderPill;
+    L.hidden = NO; L.text = n;
+    NSMutableArray *c = [NSMutableArray array];
+    if (st == 0) {
+        L.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightBold];
+        L.textColor = UIColor.blackColor;
+        L.backgroundColor = col;
+        L.layer.cornerRadius = 11;
+        L.layer.masksToBounds = NO;
+        L.layer.shadowColor = col.CGColor; L.layer.shadowRadius = 5; L.layer.shadowOpacity = 0.9; L.layer.shadowOffset = CGSizeZero;
+        [c addObjectsFromArray:@[
+            [L.trailingAnchor constraintEqualToAnchor:self.infoButton.leadingAnchor constant:1],
+            [L.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [L.widthAnchor constraintEqualToConstant:22], [L.heightAnchor constraintEqualToConstant:22],
+            [self.nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:L.leadingAnchor constant:-3],
+            [self.subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:L.leadingAnchor constant:-3]]];
+    } else if (st == 1) {
+        L.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightBold];
+        L.textColor = UIColor.whiteColor;
+        L.backgroundColor = UIColor.systemPinkColor;
+        L.layer.cornerRadius = 8;
+        [c addObjectsFromArray:@[
+            [L.centerXAnchor constraintEqualToAnchor:self.infoButton.centerXAnchor constant:9],
+            [L.centerYAnchor constraintEqualToAnchor:self.infoButton.centerYAnchor constant:-9],
+            [L.widthAnchor constraintEqualToConstant:16], [L.heightAnchor constraintEqualToConstant:16]]];
+    } else {
+        P.hidden = NO;
+        P.backgroundColor = [col colorWithAlphaComponent:0.18];
+        P.layer.cornerRadius = 13;
+        P.layer.borderWidth = 1.5; P.layer.borderColor = col.CGColor;
+        L.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightBold];
+        L.textColor = col;
+        L.backgroundColor = UIColor.clearColor;
+        L.layer.cornerRadius = 0;
+        [c addObjectsFromArray:@[
+            [P.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-3],
+            [P.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [P.heightAnchor constraintEqualToConstant:26],
+            [P.leadingAnchor constraintEqualToAnchor:L.leadingAnchor constant:-7],
+            [L.trailingAnchor constraintEqualToAnchor:self.infoButton.leadingAnchor constant:4],
+            [L.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [self.nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:P.leadingAnchor constant:-3],
+            [self.subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:P.leadingAnchor constant:-3]]];
+    }
+    self.orderCons = c;
+    [NSLayoutConstraint activateConstraints:c];
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
@@ -994,8 +1063,10 @@ static NSString *QDInitials(NSString *name) {
         NSString *when = [[NSCalendar currentCalendar] isDateInToday:c.date] ? [today stringFromDate:c.date] : [other stringFromDate:c.date];
         BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
-        // Số thứ tự đứng trước tên
-        NSMutableAttributedString *nm = [[NSMutableAttributedString alloc] initWithString:[order stringByAppendingString:@". "]
+        // Số thứ tự: cạnh ⓘ (kiểu chọn trong Cài đặt) hoặc đứng trước tên
+        NSInteger ost = QDSettingChipOrderStyle();
+        [chip setOrder:order color:col style:ost];
+        NSMutableAttributedString *nm = [[NSMutableAttributedString alloc] initWithString:(ost == 3 ? [order stringByAppendingString:@". "] : @"")
             attributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:cf weight:UIFontWeightBold],
                          NSForegroundColorAttributeName: [UIColor colorWithWhite:0.6 alpha:1]}];
         [nm appendAttributedString:[[NSAttributedString alloc] initWithString:chip.nameLabel.text ?: @""
