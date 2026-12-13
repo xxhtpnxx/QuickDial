@@ -3,4 +3,5 @@
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate, UNUserNotificationCenterDelegate>
 @property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) NSDate *bgSince;
 @end

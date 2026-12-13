@@ -59,6 +59,7 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     QDStyleTab(recents, @"Gần đây", @"clock.fill");
     tabs.viewControllers = @[settings, contacts, dial, recents];
     tabs.selectedViewController = dial;
+    [self applyStartTab:tabs];
     tabs.tabBar.tintColor = UIColor.systemGreenColor;
     tabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
@@ -122,4 +123,25 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList | UNNotificationPresentationOptionSound);
 }
 
+
+// Mở app vào tab: 0 Bàn phím, 1 Gần đây, 2 Danh bạ, 3 Cài đặt, 4 Tab lần trước
+- (void)applyStartTab:(UITabBarController *)tabs {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSInteger m = [ud integerForKey:@"set.startTab"];
+    NSInteger idx = 2;   // thứ tự tab: Cài đặt 0, Danh bạ 1, Bàn phím 2, Gần đây 3
+    if (m == 1) idx = 3; else if (m == 2) idx = 1; else if (m == 3) idx = 0;
+    else if (m == 4 && [ud objectForKey:@"lastTab"]) idx = MAX(0, MIN(3, [ud integerForKey:@"lastTab"]));
+    if ((NSInteger)tabs.viewControllers.count > idx) tabs.selectedIndex = idx;
+}
+- (void)applicationDidEnterBackground:(UIApplication *)app {
+    UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+    if ([tabs isKindOfClass:UITabBarController.class]) [NSUserDefaults.standardUserDefaults setInteger:tabs.selectedIndex forKey:@"lastTab"];
+    self.bgSince = [NSDate date];
+}
+- (void)applicationWillEnterForeground:(UIApplication *)app {
+    // Mở lại sau hơn 1 phút ở nền: coi như mở app mới -> vào tab đã chọn
+    if (!self.bgSince || -self.bgSince.timeIntervalSinceNow < 60) return;
+    UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+    if ([tabs isKindOfClass:UITabBarController.class] && !tabs.presentedViewController) [self applyStartTab:tabs];
+}
 @end

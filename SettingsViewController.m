@@ -986,10 +986,34 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : (s == 1 ? _items.count : 2); }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 2 : (s == 1 ? _items.count : 2); }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 1 ? @"Tính năng" : (s == 2 ? @"Thông tin" : nil); }
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    if (ip.section == 0 && ip.row == 1) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = @"Mở app vào";
+        NSArray *names = @[@"Bàn phím", @"Gần đây", @"Danh bạ", @"Cài đặt", @"Tab lần trước"];
+        NSInteger cur = MAX(0, MIN(4, [NSUserDefaults.standardUserDefaults integerForKey:@"set.startTab"]));
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSInteger k = 0; k < 5; k++) {
+            UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                [NSUserDefaults.standardUserDefaults setInteger:k forKey:@"set.startTab"];
+                [tv reloadData];
+            }];
+            a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+            [items addObject:a];
+        }
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+        b.tintColor = UIColor.systemGreenColor;
+        b.menu = [UIMenu menuWithTitle:@"Mở app vào" children:items];
+        b.showsMenuAsPrimaryAction = YES;
+        [b sizeToFit];
+        cell.accessoryView = b;
+        return cell;
+    }
     if (ip.section == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
