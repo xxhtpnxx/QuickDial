@@ -166,7 +166,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, copy) NSString *prevApp;      // app đang mở trước khi gọi
 @property (nonatomic) BOOL dismissedFull;            // đã đẩy màn hình gọi mặc định xuống (1 lần / cuộc)
 @property (nonatomic, strong) NSDate *fullSince, *overlaySince;
-@property (nonatomic) BOOL forceFull;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
+@property (nonatomic) BOOL forceFull;
+@property (nonatomic) BOOL minimized;                // kéo khung lên/xuống mép -> thu thành nút tròn
+@property (nonatomic, strong) UIButton *bubble;
+@property (nonatomic) BOOL bubbleBottom;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
@@ -210,8 +213,21 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPressFull:)];
     lp.minimumPressDuration = 0.6;
     [c addGestureRecognizer:lp];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panCard:)];
+    [c addGestureRecognizer:pan];
     [vc.view addSubview:c];
     self.card = c;
+    UIButton *bb = [UIButton buttonWithType:UIButtonTypeCustom];
+    bb.frame = CGRectMake(0, 0, 46, 46);
+    bb.layer.cornerRadius = 23;
+    bb.backgroundColor = UIColor.systemGreenColor;
+    bb.tintColor = UIColor.whiteColor;
+    [bb setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    bb.layer.shadowColor = UIColor.systemGreenColor.CGColor; bb.layer.shadowOpacity = 0.8; bb.layer.shadowRadius = 8; bb.layer.shadowOffset = CGSizeZero;
+    bb.hidden = YES;
+    [bb addTarget:self action:@selector(restoreFromBubble) forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:bb];
+    self.bubble = bb;
 
     UIButton *(^round)(void) = ^UIButton *{
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -329,7 +345,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         self.call = call;
         self.incoming = !outgoing;
         self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
-        self.dismissedFull = NO; self.fullSince = nil; self.overlaySince = nil; self.forceFull = NO;
+        self.dismissedFull = NO; self.fullSince = nil; self.overlaySince = nil; self.forceFull = NO; self.minimized = NO; self.card.transform = CGAffineTransformIdentity;
         NSString *fb = [self frontmostBundle];
         self.prevApp = [fb isEqualToString:@"com.apple.InCallService"] ? nil : fb;
         self.connectDate = nil;
@@ -377,7 +393,18 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     NSTimeInterval dur = self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0;
     BOOL incoming = self.incoming;
     self.uid = nil; self.call = nil; self.connected = NO; self.forceFull = NO;
+    self.minimized = NO; self.bubble.hidden = YES; self.card.transform = CGAffineTransformIdentity;
     QDCallCardRefreshSystemUI();
+    // Quay lại app đang dùng trước khi gọi
+    if (cfgBool(@"backAfter", NO) && self.prevApp.length && ![self isLocked]) {
+        NSString *back = self.prevApp;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (QDCallCard.shared.uid || [[QDCallCard.shared frontmostBundle] isEqualToString:back]) return;
+            id sb = UIApplication.sharedApplication;
+            SEL l = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+            if ([sb respondsToSelector:l]) ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(sb, l, back, NO);
+        });
+    }
     [self.tick invalidate]; self.tick = nil;
     self.card.hidden = YES;
     if (was && cfgBool(@"vibrate", YES)) ccVibrate();
@@ -472,9 +499,87 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     }
     if (self.uid && !self.preview) [self maybeDismissFullScreen];
     BOOL hide = [self shouldHideForSystemUI];
-    self.card.alpha = hide ? 0 : 1;
-    self.card.userInteractionEnabled = !hide;
+    self.card.alpha = (hide || self.minimized) ? 0 : 1;
+    self.card.userInteractionEnabled = !hide && !self.minimized;
+    self.bubble.hidden = hide || !self.minimized;
     [self updateSub];
+}
+
+#pragma mark Kéo khung lên/xuống mép để ẩn
+
+- (void)panCard:(UIPanGestureRecognizer *)g {
+    if (self.preview) return;
+    CGPoint t = [g translationInView:self.card.superview];
+    if (g.state == UIGestureRecognizerStateChanged) {
+        self.card.transform = CGAffineTransformMakeTranslation(0, t.y);
+        self.card.alpha = MAX(0.35, 1 - fabs(t.y) / 400);
+    } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
+        CGRect f = CGRectOffset(self.card.frame, 0, 0);
+        CGFloat H = UIScreen.mainScreen.bounds.size.height;
+        CGFloat vy = [g velocityInView:self.card.superview].y;
+        BOOL toTop = CGRectGetMinY(f) < 40 || vy < -900;
+        BOOL toBottom = CGRectGetMaxY(f) > H - 70 || vy > 1400;
+        if (toTop || toBottom) {
+            self.bubbleBottom = toBottom && !toTop;
+            [self minimize];
+        } else {
+            [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0 options:0 animations:^{
+                self.card.transform = CGAffineTransformIdentity; self.card.alpha = 1;
+            } completion:nil];
+        }
+    }
+}
+- (void)minimize {
+    CGRect b = UIScreen.mainScreen.bounds;
+    CGFloat top = self.window.safeAreaInsets.top; if (top < 20) top = 59;
+    CGFloat bot = self.window.safeAreaInsets.bottom; if (bot < 10) bot = 34;
+    self.bubble.center = CGPointMake(b.size.width - 36, self.bubbleBottom ? b.size.height - bot - 70 : top + 70);
+    self.minimized = YES;
+    self.bubble.hidden = NO;
+    self.bubble.transform = CGAffineTransformMakeScale(0.3, 0.3);
+    [UIView animateWithDuration:0.25 animations:^{
+        self.card.alpha = 0;
+        self.bubble.transform = CGAffineTransformIdentity;
+    } completion:^(BOOL d) { self.card.transform = CGAffineTransformIdentity; }];
+    self.card.userInteractionEnabled = NO;
+}
+- (void)restoreFromBubble {
+    self.minimized = NO;
+    self.bubble.hidden = YES;
+    self.card.userInteractionEnabled = YES;
+    self.card.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0 options:0 animations:^{
+        self.card.alpha = 1; self.card.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+#pragma mark Giao diện Mặc định / Sáng / Tối / Tự động
+
+- (BOOL)lightMode {
+    NSInteger t = (NSInteger)cfgNum(@"cardTheme", 0, 0, 3);
+    if (t == 1) return YES;
+    if (t == 3) return UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
+    return NO;
+}
+- (void)applyTheme {
+    NSInteger t = (NSInteger)cfgNum(@"cardTheme", 0, 0, 3);
+    BOOL L = [self lightMode];
+    self.window.overrideUserInterfaceStyle = L ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    UIColor *bg = L ? [UIColor colorWithWhite:0.98 alpha:0.97]
+                : ((t == 2 || t == 3) ? [UIColor colorWithWhite:0.05 alpha:0.97] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:0.97]);
+    self.card.backgroundColor = bg;
+    self.card.layer.shadowOpacity = L ? 0.25 : 0.45;
+    UIColor *fg = L ? UIColor.blackColor : UIColor.whiteColor;
+    self.nameLabel.textColor = fg;
+    [self.more viewWithTag:77].backgroundColor = L ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.15];
+    self.padLabel.textColor = fg;
+    for (UIView *v in self.pad.subviews) {
+        if (![v isKindOfClass:UIButton.class]) continue;
+        UIButton *b = (UIButton *)v;
+        [b setTitleColor:fg forState:UIControlStateNormal];
+        [b setTitleColor:[fg colorWithAlphaComponent:0.4] forState:UIControlStateHighlighted];
+        b.backgroundColor = [fg colorWithAlphaComponent:L ? 0.07 : 0.12];
+    }
 }
 
 - (NSString *)mmss:(NSTimeInterval)t {
@@ -486,7 +591,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 - (void)updateSub {
     NSMutableAttributedString *a = [NSMutableAttributedString new];
     UIFont *f = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    UIColor *g = [UIColor colorWithWhite:0.82 alpha:1];
+    UIColor *g = [UIColor colorWithWhite:[self lightMode] ? 0.35 : 0.82 alpha:1];
     if (!self.connected) {
         [a appendAttributedString:[[NSAttributedString alloc] initWithString:self.incoming ? @"Cuộc gọi đến" : @"Đang gọi…"
                                                                   attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: g}]];
@@ -508,6 +613,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)render {
     if (!self.card) return;
+    [self applyTheme];
+    BOOL LM = [self lightMode];
     CGFloat W = UIScreen.mainScreen.bounds.size.width;
     CGFloat top = self.window.safeAreaInsets.top;
     if (top < 20) top = 59;
@@ -530,8 +637,9 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         [self.rightBtn setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:ic] forState:UIControlStateNormal];
     } else {
         BOOL spk = [self speakerOn];
-        self.leftBtn.backgroundColor = spk ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.15];
-        self.leftBtn.tintColor = spk ? UIColor.blackColor : UIColor.whiteColor;
+        UIColor *fgc = LM ? UIColor.blackColor : UIColor.whiteColor, *bgc = LM ? UIColor.whiteColor : UIColor.blackColor;
+        self.leftBtn.backgroundColor = spk ? fgc : [fgc colorWithAlphaComponent:LM ? 0.08 : 0.15];
+        self.leftBtn.tintColor = spk ? bgc : fgc;
         [self.leftBtn setImage:[UIImage systemImageNamed:@"speaker.wave.2.fill" withConfiguration:ic] forState:UIControlStateNormal];
         self.rightBtn.backgroundColor = UIColor.systemRedColor;
         self.rightBtn.tintColor = UIColor.whiteColor;
@@ -569,7 +677,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
                 bc.title = self.muted ? @"Bật mic" : @"Tắt mic";
                 bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
             }
-            if (i == 1) bc.background.backgroundColor = [UIColor colorWithWhite:1 alpha:self.showPad ? 0.3 : 0.1];
+            if (i == 1) bc.background.backgroundColor = [UIColor colorWithWhite:LM ? 0 : 1 alpha:self.showPad ? 0.3 : 0.1];
             b.configuration = bc;
         }
         CGFloat cy = by + 2 * bh + gap + 10;
@@ -599,7 +707,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
                 if (info.length) [info appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
                 [info appendAttributedString:[[NSAttributedString alloc] initWithString:[k stringByAppendingString:@": "]
                     attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.56 alpha:1]}]];
-                [info appendAttributedString:[[NSAttributedString alloc] initWithString:v attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.92 alpha:1]}]];
+                [info appendAttributedString:[[NSAttributedString alloc] initWithString:v attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:LM ? 0.1 : 0.92 alpha:1]}]];
             };
             if (self.name && self.number.length) line(@"Số", ccFormat(self.number));
             NSString *car = ccCarrier(self.number);
@@ -1043,4 +1151,10 @@ void QDCallCardDismissOverlay(void) {
             for (UIViewController *vc in qdOverlays.allObjects)
                 ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mgr, s2, vc, YES, nil);
     } @catch (NSException *e) {}
+}
+
+// Cấm đảo Linh Động: khi đang có khung cuộc gọi, không cho cuộc gọi hiện lên Dynamic Island
+BOOL QDCallCardBlockIsland(void) {
+    QDCallCard *c = QDCallCard.shared;
+    return c.uid != nil && !c.preview && !c.forceFull && cfgBool(@"card", YES) && cfgBool(@"noIsland", NO);
 }

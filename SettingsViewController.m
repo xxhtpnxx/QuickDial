@@ -30,12 +30,18 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    if (self.onlySections) self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    else self.navigationController.navigationBar.prefersLargeTitles = YES;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return QDSecCount; }
 
+- (BOOL)hiddenSection:(NSInteger)s { return self.onlySections && ![self.onlySections containsIndex:s]; }
+- (CGFloat)tableView:(UITableView *)tv heightForHeaderInSection:(NSInteger)s { return [self hiddenSection:s] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
+- (CGFloat)tableView:(UITableView *)tv heightForFooterInSection:(NSInteger)s { return [self hiddenSection:s] ? CGFLOAT_MIN : UITableViewAutomaticDimension; }
+
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    if ([self hiddenSection:s]) return 0;
     switch (s) {
         case QDSecTheme: return self.themeNames.count;
         case QDSecKeys:  return 3;
@@ -46,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 17;
+        case QDSecCall: return 20;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -54,6 +60,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
+    if ([self hiddenSection:s]) return nil;
     switch (s) {
         case QDSecTheme: return @"Bộ phím";
         case QDSecKeys:  return @"Bàn phím";
@@ -71,12 +78,13 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 }
 
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    if ([self hiddenSection:s]) return nil;
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy phần số gần đây lên sát mép trên.";
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecCall)
-        return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ. Bấm \"Xem thử khung\" rồi kéo các thanh để chỉnh vị trí – khung mẫu đổi ngay.";
+        return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ. Bấm \"Xem thử khung\" rồi kéo các thanh để chỉnh vị trí – khung mẫu đổi ngay.\n1. Chạm khung để mở rộng.\n2. Giữ lâu khung để mở lại màn hình gọi của iOS.\n3. Kéo khung lên trên cùng hoặc xuống dưới cùng để ẩn thành nút tròn, chạm nút để hiện lại.";
     if (s == QDSecStorage)
         return @"Lịch sử cuộc gọi là của iOS, Phone Magic chỉ đọc và chỉ tải số cuộc đã chọn ở trên, nên lịch sử nhiều lên không làm app chậm. Xoá ghi âm luôn giữ lại các bản đã gắn ★ trong Ghi âm XS.";
     if (s == QDSecBackup) {
@@ -318,6 +326,47 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                                 @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc icon bên trong", @"iconRadius", @9, @0, @22]];
                 NSArray *d = sl[ip.row - 6];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
+            }
+            if (ip.row == 17 || ip.row == 18) {
+                NSString *key = ip.row == 17 ? @"noIsland" : @"backAfter";
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = ip.row == 17 ? @"Cấm đảo Linh Động" : @"Quay lại màn hình sau khi gọi";
+                cell.detailTextLabel.text = ip.row == 17 ? @"Ẩn Dynamic Island khi đang có khung cuộc gọi" : @"Cúp máy xong tự về app đang dùng trước đó";
+                cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+                UISwitch *sw = [UISwitch new];
+                sw.onTintColor = UIColor.systemGreenColor;
+                CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR("com.tweak.quickdial.call")));
+                sw.on = v.boolValue;
+                [sw addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)@(((UISwitch *)a.sender).isOn), CFSTR("com.tweak.quickdial.call"));
+                    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+                }] forControlEvents:UIControlEventValueChanged];
+                cell.accessoryView = sw;
+                return cell;
+            }
+            if (ip.row == 19) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("cardTheme"), CFSTR("com.tweak.quickdial.call")));
+                UISegmentedControl *sg = [[UISegmentedControl alloc] initWithItems:@[@"Mặc định", @"Sáng", @"Tối", @"Tự động"]];
+                sg.selectedSegmentIndex = MAX(0, MIN(3, v.integerValue));
+                sg.translatesAutoresizingMaskIntoConstraints = NO;
+                [sg addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                    CFPreferencesSetAppValue(CFSTR("cardTheme"), (__bridge CFPropertyListRef)@(((UISegmentedControl *)a.sender).selectedSegmentIndex), CFSTR("com.tweak.quickdial.call"));
+                    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+                }] forControlEvents:UIControlEventValueChanged];
+                [cell.contentView addSubview:sg];
+                [NSLayoutConstraint activateConstraints:@[
+                    [sg.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+                    [sg.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+                    [sg.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
+                    [sg.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10]]];
+                return cell;
             }
             if (ip.row == 14) return [self callSlider:@"Lề icon hai bên (căn giữa)" key:@"iconPad" def:14 min:4 max:40];
             if (ip.row == 15) return [self callSlider:@"Khoảng cách giữa icon" key:@"iconGap" def:6 min:2 max:16];
@@ -693,4 +742,149 @@ static NSDictionary *QDDomainDump(NSString *dom) {
 }
 
 
+@end
+
+
+#pragma mark - Trang chính kiểu CopyHTPN
+
+@implementation QDSettingsHome {
+    NSArray<NSArray *> *_items;   // tên, icon, màu hex, các mục (NSIndexSet) / nil = chặn cuộc gọi
+}
+
+- (instancetype)init {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        self.title = @"Cài đặt";
+        NSMutableIndexSet *keys = [NSMutableIndexSet indexSet];
+        [keys addIndex:QDSecTheme]; [keys addIndex:QDSecKeys]; [keys addIndex:QDSecFonts];
+        NSMutableIndexSet *rec = [NSMutableIndexSet indexSet];
+        [rec addIndex:QDSecChips]; [rec addIndex:QDSecColors]; [rec addIndex:QDSecSearch];
+        NSMutableIndexSet *hist = [NSMutableIndexSet indexSet];
+        [hist addIndex:QDSecHistory]; [hist addIndex:QDSecStorage];
+        NSMutableIndexSet *bak = [NSMutableIndexSet indexSet];
+        [bak addIndex:QDSecBackup]; [bak addIndex:QDSecReset];
+        _items = @[
+            @[@"Khung cuộc gọi", @"phone.bubble.left.fill", @0x34C759, [NSIndexSet indexSetWithIndex:QDSecCall]],
+            @[@"Chặn cuộc gọi", @"hand.raised.fill", @0xFF3B30, NSNull.null],
+            @[@"Bàn phím & bộ phím", @"circle.grid.3x3.fill", @0xAF52DE, keys],
+            @[@"Số gần đây & tìm kiếm", @"clock.fill", @0xFF9500, rec],
+            @[@"Bố cục trên bàn phím", @"rectangle.3.group.fill", @0x007AFF, [NSIndexSet indexSetWithIndex:QDSecLayout]],
+            @[@"Lịch sử & dung lượng", @"internaldrive.fill", @0x5AC8FA, hist],
+            @[@"Sao lưu & dữ liệu", @"externaldrive.fill.badge.timemachine", @0x64D2FF, bak],
+        ];
+    }
+    return self;
+}
+
+static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 255) / 255.0 green:((h >> 8) & 255) / 255.0 blue:(h & 255) / 255.0 alpha:1]; }
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.tableView.tableHeaderView = [self banner];
+}
+
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self.tableView reloadData]; }
+
+- (UIView *)banner {
+    CGFloat W = UIScreen.mainScreen.bounds.size.width;
+    UIView *wrap = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, 166)];
+    UIView *b = [[UIView alloc] initWithFrame:CGRectMake(16, 12, W - 32, 146)];
+    b.layer.cornerRadius = 18; b.layer.cornerCurve = kCACornerCurveContinuous; b.clipsToBounds = YES;
+    CAGradientLayer *g = [CAGradientLayer layer];
+    g.frame = b.bounds;
+    g.colors = @[(id)qdHex(0x2A1FD6).CGColor, (id)qdHex(0x4B2BE0).CGColor, (id)qdHex(0x00B3A6).CGColor];
+    g.startPoint = CGPointMake(0, 0); g.endPoint = CGPointMake(1, 1);
+    [b.layer addSublayer:g];
+    UIView *ic = [[UIView alloc] initWithFrame:CGRectMake(16, 18, 64, 64)];
+    ic.backgroundColor = qdHex(0x34C759); ic.layer.cornerRadius = 15; ic.layer.cornerCurve = kCACornerCurveContinuous;
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:30 weight:UIImageSymbolWeightSemibold]]];
+    iv.tintColor = UIColor.whiteColor; iv.center = CGPointMake(32, 32);
+    [ic addSubview:iv];
+    UIImage *appIcon = [UIImage imageNamed:@"AppIcon60x60"];
+    if (appIcon) { UIImageView *ai = [[UIImageView alloc] initWithImage:appIcon]; ai.frame = ic.bounds; ai.layer.cornerRadius = 15; ai.clipsToBounds = YES; [ic addSubview:ai]; }
+    [b addSubview:ic];
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(92, 20, W - 32 - 104, 36)];
+    t.text = @"Phone Magic"; t.font = [UIFont systemFontOfSize:30 weight:UIFontWeightHeavy]; t.textColor = UIColor.whiteColor;
+    t.adjustsFontSizeToFitWidth = YES;
+    [b addSubview:t];
+    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(92, 56, W - 32 - 104, 36)];
+    st.text = @"Bàn phím · Gần đây · Khung gọi · Chặn số"; st.numberOfLines = 2;
+    st.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; st.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    [b addSubview:st];
+    UILabel *dv = [[UILabel alloc] initWithFrame:CGRectMake(16, 112, W - 64, 20)];
+    NSString *ver = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    dv.text = [NSString stringWithFormat:@"%@ · iOS %@ · v%@", UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion, ver];
+    dv.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular]; dv.textColor = [UIColor colorWithWhite:1 alpha:0.8];
+    [b addSubview:dv];
+    [wrap addSubview:b];
+    return wrap;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 1 : (s == 1 ? _items.count : 2); }
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 1 ? @"Tính năng" : (s == 2 ? @"Thông tin" : nil); }
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    if (ip.section == 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = @"Bật / Tắt khung cuộc gọi Phone Magic";
+        UISwitch *sw = [UISwitch new]; sw.onTintColor = UIColor.systemGreenColor;
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+        NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("card"), CFSTR("com.tweak.quickdial.call")));
+        sw.on = v ? v.boolValue : YES;
+        [sw addAction:[UIAction actionWithHandler:^(UIAction *a) {
+            CFPreferencesSetAppValue(CFSTR("card"), (__bridge CFPropertyListRef)@(((UISwitch *)a.sender).isOn), CFSTR("com.tweak.quickdial.call"));
+            CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+        }] forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+        return cell;
+    }
+    if (ip.section == 2) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        if (ip.row == 0) {
+            cell.textLabel.text = @"Phiên bản";
+            cell.detailTextLabel.text = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        } else {
+            cell.textLabel.text = @"Thiết bị";
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · iOS %@", UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion];
+        }
+        return cell;
+    }
+    NSArray *it = _items[ip.row];
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    cell.textLabel.text = it[0];
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
+    UIImage *sym = [[UIImage systemImageNamed:it[1] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    cell.imageView.image = [r imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        [qdHex([it[2] integerValue]) setFill];
+        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 30, 30) cornerRadius:7] fill];
+        CGSize z = sym.size;
+        [sym drawInRect:CGRectMake((30 - z.width) / 2, (30 - z.height) / 2, z.width, z.height)];
+    }];
+    if (it[3] == NSNull.null) {
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.block"));
+        NSNumber *on = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("blockEnabled"), CFSTR("com.tweak.quickdial.block")));
+        cell.detailTextLabel.text = on.boolValue ? @"Đang bật" : @"Tắt";
+    }
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section != 1) return;
+    NSArray *it = _items[ip.row];
+    UIViewController *vc;
+    if (it[3] == NSNull.null) vc = [BlockViewController new];
+    else {
+        SettingsViewController *s = [SettingsViewController new];
+        s.onlySections = it[3];
+        s.title = it[0];
+        vc = s;
+    }
+    [self.navigationController pushViewController:vc animated:YES];
+}
 @end

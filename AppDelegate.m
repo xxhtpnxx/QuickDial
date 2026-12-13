@@ -49,7 +49,7 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     contacts.tabBarItem = contacts.viewControllers.firstObject.tabBarItem;
 
     UITabBarController *tabs = [UITabBarController new];
-    UINavigationController *settings = [[UINavigationController alloc] initWithRootViewController:[SettingsViewController new]];
+    UINavigationController *settings = [[UINavigationController alloc] initWithRootViewController:[QDSettingsHome new]];
     settings.tabBarItem = settings.viewControllers.firstObject.tabBarItem;
     // Thứ tự: Cài đặt – Danh bạ – Bàn phím – Gần đây; mở app vào Bàn phím
     DialViewController *dial = [DialViewController new];

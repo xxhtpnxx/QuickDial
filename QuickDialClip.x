@@ -168,6 +168,39 @@ static void blkSetup(void) {
 }
 
 extern void QDCallCardSetup(void);
+extern BOOL QDCallCardBlockIsland(void);
+
+// Cấm đảo Linh Động (theo NiceCall: hook supportsSystemAperture của các lớp cuộc gọi)
+static NSMutableDictionary<NSString *, NSValue *> *qdIslandOrig;
+static BOOL qdSupportsAperture(id self, SEL _cmd) {
+    if (QDCallCardBlockIsland()) return NO;
+    Class c = object_getClass(self);
+    while (c) {
+        NSValue *v = qdIslandOrig[NSStringFromClass(c)];
+        if (v) return ((BOOL (*)(id, SEL))v.pointerValue)(self, _cmd);
+        c = class_getSuperclass(c);
+    }
+    return YES;
+}
+static void qdHookIsland(void) {
+    qdIslandOrig = [NSMutableDictionary dictionary];
+    SEL sel = NSSelectorFromString(@"supportsSystemAperture");
+    unsigned int n = 0;
+    Class *list = objc_copyClassList(&n);
+    for (unsigned int i = 0; i < n; i++) {
+        Class c = list[i];
+        const char *nm = class_getName(c);
+        if (!nm || (!strstr(nm, "Call") && !strstr(nm, "call"))) continue;
+        // chỉ lớp tự định nghĩa phương thức này (không tính kế thừa)
+        unsigned int mc = 0; Method *ms = class_copyMethodList(c, &mc);
+        for (unsigned int k = 0; k < mc; k++) if (method_getName(ms[k]) == sel) {
+            IMP old = method_setImplementation(ms[k], (IMP)qdSupportsAperture);
+            qdIslandOrig[NSStringFromClass(c)] = [NSValue valueWithPointer:(const void *)old];
+        }
+        free(ms);
+    }
+    free(list);
+}
 extern void QDCallCardApplyOverlay(UIViewController *vc);
 
 // Màn hình cuộc gọi đầy đủ của iOS (khoá máy / cuộc gọi đến) -> ẩn, chỉ còn khung Phone Magic
@@ -214,6 +247,7 @@ extern void QDCallCardAddSession(id s);
 %ctor {
     blkSetup();
     QDCallCardSetup();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ qdHookIsland(); });
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onDialRequest,
                                     CFSTR("com.tweak.quickdial/dial-request"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onClipRequest,
