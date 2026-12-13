@@ -155,7 +155,9 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 @property (nonatomic, strong) NSArray<UIButton *> *quick;
 @property (nonatomic, strong) id call;
 @property (nonatomic, copy) NSString *uid, *number, *name, *history;
-@property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected, preview;
+@property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected, preview, showPad;
+@property (nonatomic, strong) UIView *pad;
+@property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
 @property (nonatomic, strong) NSTimer *sheetTimer;
@@ -236,9 +238,10 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     [m addSubview:info];
     self.infoLabel = info;
 
-    NSArray *defs = @[@[@"mic.slash", @"Tắt mic", @0xAEAEB2, @"qMute"], @[@"message.circle", @"Zalo", @0x0A84FF, @"qZalo"],
-                      @[@"doc.on.doc", @"Chép", @0xFFD60A, @"qCopy"], @[@"tag", @"Nhãn", @0xFF375F, @"qLabel"],
-                      @[@"note.text", @"Ghi chú", @0x30D158, @"qNote"]];
+    NSArray *defs = @[@[@"mic.slash", @"Tắt mic", @0xAEAEB2, @"qMute"], @[@"circle.grid.3x3.fill", @"Bàn phím", @0xE5E5EA, @"qPad"],
+                      @[@"person.crop.circle", @"Danh bạ", @0x64D2FF, @"qContacts"], @[@"person.crop.circle.badge.plus", @"Thêm", @0xFF9F0A, @"qAdd"],
+                      @[@"message.circle", @"Zalo", @0x0A84FF, @"qZalo"], @[@"doc.on.doc", @"Chép", @0xFFD60A, @"qCopy"],
+                      @[@"tag", @"Nhãn", @0xFF375F, @"qLabel"], @[@"note.text", @"Ghi chú", @0x30D158, @"qNote"]];
     NSMutableArray *qs = [NSMutableArray array];
     for (NSArray *d in defs) {
         NSInteger hex = [d[2] integerValue];
@@ -263,6 +266,29 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         [qs addObject:b];
     }
     self.quick = qs;
+
+    // Bàn phím gửi số cho tổng đài (DTMF)
+    UIView *pad = [UIView new];
+    pad.hidden = YES;
+    [m addSubview:pad];
+    self.pad = pad;
+    UILabel *pl = [UILabel new];
+    pl.font = [UIFont monospacedDigitSystemFontOfSize:20 weight:UIFontWeightMedium];
+    pl.textColor = UIColor.whiteColor;
+    pl.textAlignment = NSTextAlignmentCenter;
+    pl.adjustsFontSizeToFitWidth = YES;
+    [pad addSubview:pl];
+    self.padLabel = pl;
+    for (NSString *k in @[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"*", @"0", @"#"]) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        [b setTitle:k forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:19 weight:UIFontWeightSemibold];
+        [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor colorWithWhite:1 alpha:0.4] forState:UIControlStateHighlighted];
+        b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+        [b addTarget:self action:@selector(padKey:) forControlEvents:UIControlEventTouchUpInside];
+        [pad addSubview:b];
+    }
 }
 
 #pragma mark Trạng thái cuộc gọi
@@ -288,7 +314,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         self.uid = uid;
         self.call = call;
         self.incoming = !outgoing;
-        self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO;
+        self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
         self.connectDate = nil;
         NSString *raw = ccKV(ccKV(call, @"handle"), @"value");
         if (![raw isKindOfClass:NSString.class]) raw = ccKV(call, @"destinationID");
@@ -436,36 +462,83 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     self.tagLabel.frame = CGRectMake(lx, ty + 42, lw, 18);
     self.tagLabel.hidden = !tag;
 
-    // Phần mở rộng
+    // Phần mở rộng: 8 icon (2 hàng) ở trên, thông tin căn giữa bên dưới (ẩn nếu không có)
     self.more.hidden = !self.expanded;
     if (self.expanded) {
-        NSMutableArray *lines = [NSMutableArray array];
-        if (self.name && self.number.length) [lines addObject:[NSString stringWithFormat:@"Số: %@", ccFormat(self.number)]];
-        NSString *car = ccCarrier(self.number);
-        if (car) [lines addObject:[@"Nhà mạng: " stringByAppendingString:car]];
-        if (self.history) [lines addObject:[@"Đã gọi: " stringByAppendingString:self.history]];
-        NSString *note = ccNote(self.number);
-        if (note) [lines addObject:[@"Ghi chú: " stringByAppendingString:note]];
-        if (!lines.count) [lines addObject:@"Chưa có thông tin thêm"];
-        self.infoLabel.text = [lines componentsJoinedByString:@"\n"];
-        CGFloat iw = cw - 28;
-        CGFloat ih = ceil([self.infoLabel sizeThatFits:CGSizeMake(iw, 400)].height);
-        [self.more viewWithTag:77].frame = CGRectMake(14, 0, cw - 28, 0.5);
-        self.infoLabel.frame = CGRectMake(14, 8, iw, ih);
-        CGFloat by = 8 + ih + 10, bw = (cw - 28 - 4 * 6) / 5;
+        CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
+        CGFloat by = 0, gap = 6, bw = floor((cw - 28 - 3 * gap) / 4), bh = 46;
         for (NSUInteger i = 0; i < self.quick.count; i++) {
             UIButton *b = self.quick[i];
-            b.frame = CGRectMake(14 + i * (bw + 6), by, bw, 46);
-            b.enabled = (i == 0) ? self.connected : self.number.length > 0;
-            b.alpha = b.enabled ? 1 : 0.4;
+            b.frame = CGRectMake(14 + (i % 4) * (bw + gap), by + (i / 4) * (bh + gap), bw, bh);
+            BOOL en = (i <= 1) ? self.connected : (i == 2 ? YES : self.number.length > 0);
+            b.enabled = en;
+            b.alpha = en ? 1 : 0.4;
+            UIButtonConfiguration *bc = b.configuration;
+            bc.background.cornerRadius = ir;
+            if (i == 0) {
+                bc.title = self.muted ? @"Bật mic" : @"Tắt mic";
+                bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
+            }
+            if (i == 1) bc.background.backgroundColor = [UIColor colorWithWhite:1 alpha:self.showPad ? 0.3 : 0.1];
+            b.configuration = bc;
         }
-        UIButtonConfiguration *mc = self.quick[0].configuration;
-        mc.title = self.muted ? @"Bật mic" : @"Tắt mic";
-        mc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
-        self.quick[0].configuration = mc;
-        self.more.frame = CGRectMake(0, h, cw, by + 46 + 12);
-        h += self.more.frame.size.height;
+        CGFloat cy = by + 2 * bh + gap + 10;
+        if (self.showPad) {
+            self.infoLabel.hidden = YES;
+            [self.more viewWithTag:77].frame = CGRectMake(14, cy, cw - 28, 0.5);
+            self.pad.hidden = NO;
+            CGFloat kw = floor((cw - 28 - 2 * gap) / 3), kh = 36;
+            self.padLabel.frame = CGRectMake(0, 6, cw - 28, 26);
+            NSUInteger k = 0;
+            for (UIView *v in self.pad.subviews) {
+                if (![v isKindOfClass:UIButton.class]) continue;
+                v.frame = CGRectMake((k % 3) * (kw + gap), 38 + (k / 3) * (kh + gap), kw, kh);
+                v.layer.cornerRadius = MIN(kh / 2, ir * 2);
+                k++;
+            }
+            CGFloat ph = 38 + 4 * kh + 3 * gap;
+            self.pad.frame = CGRectMake(14, cy + 4, cw - 28, ph);
+            cy += 4 + ph + 10;
+        } else {
+            self.pad.hidden = YES;
+            NSMutableAttributedString *info = [NSMutableAttributedString new];
+            NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+            ps.alignment = NSTextAlignmentCenter;
+            ps.lineSpacing = 3;
+            void (^line)(NSString *, NSString *) = ^(NSString *k, NSString *v) {
+                if (info.length) [info appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+                [info appendAttributedString:[[NSAttributedString alloc] initWithString:[k stringByAppendingString:@": "]
+                    attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.56 alpha:1]}]];
+                [info appendAttributedString:[[NSAttributedString alloc] initWithString:v attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.92 alpha:1]}]];
+            };
+            if (self.name && self.number.length) line(@"Số", ccFormat(self.number));
+            NSString *car = ccCarrier(self.number);
+            if (car) line(@"Nhà mạng", car);
+            if (self.history) line(@"Đã gọi", self.history);
+            NSString *note = ccNote(self.number);
+            if (note) line(@"Ghi chú", note);
+            if (info.length) {
+                [info addAttributes:@{NSParagraphStyleAttributeName: ps, NSFontAttributeName: [UIFont systemFontOfSize:12.5]} range:NSMakeRange(0, info.length)];
+                self.infoLabel.attributedText = info;
+                self.infoLabel.hidden = NO;
+                CGFloat iw = cw - 28;
+                CGFloat ih = ceil([self.infoLabel sizeThatFits:CGSizeMake(iw, 400)].height);
+                [self.more viewWithTag:77].frame = CGRectMake(14, cy, cw - 28, 0.5);
+                self.infoLabel.frame = CGRectMake(14, cy + 8, iw, ih);
+                cy += 8 + ih + 10;
+            } else {
+                self.infoLabel.hidden = YES;
+                [self.more viewWithTag:77].frame = CGRectZero;
+                cy -= 4;
+            }
+        }
+        self.more.frame = CGRectMake(0, h, cw, cy);
+        h += cy;
     }
+    self.card.layer.cornerRadius = cfgNum(@"cardRadius", 26, 0, 36);
+    CGFloat rr = MIN(23, cfgNum(@"iconRadius", 9, 0, 22) * 2.5);
+    self.leftBtn.layer.cornerRadius = rr;
+    self.rightBtn.layer.cornerRadius = rr;
     CGFloat sc = cfgNum(@"cardScale", 100, 70, 130) / 100.0;
     [UIView animateWithDuration:0.18 animations:^{
         self.card.transform = CGAffineTransformIdentity;
@@ -550,6 +623,33 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         if (target && [rc respondsToSelector:pick]) ((void (*)(id, SEL, id))objc_msgSend)(rc, pick, target);
     } @catch (NSException *e) {}
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self render]; });
+}
+
+- (void)qPad {
+    self.showPad = !self.showPad;
+    if (self.showPad) self.padLabel.text = @"";
+    [self render];
+}
+- (void)padKey:(UIButton *)b {
+    NSString *k = [b titleForState:UIControlStateNormal];
+    self.padLabel.text = [[self.padLabel.text ?: @"" stringByAppendingString:k] substringFromIndex:MAX(0, (NSInteger)(self.padLabel.text.length + 1) - 16)];
+    AudioServicesPlaySystemSound(1104);
+    unsigned char ch = (unsigned char)[k characterAtIndex:0];
+    SEL s = NSSelectorFromString(@"playDTMFToneForKey:");
+    @try { if (self.call && [self.call respondsToSelector:s]) ((void (*)(id, SEL, unsigned char))objc_msgSend)(self.call, s, ch); } @catch (NSException *e) {}
+}
+- (void)openApp:(NSString *)bid {
+    id sb = UIApplication.sharedApplication;
+    SEL l = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+    if ([sb respondsToSelector:l]) { ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(sb, l, bid, NO); return; }
+    Class ws = objc_getClass("LSApplicationWorkspace");
+    id w = ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace"));
+    ((BOOL (*)(id, SEL, id))objc_msgSend)(w, NSSelectorFromString(@"openApplicationWithBundleID:"), bid);
+}
+- (void)qContacts { [self openApp:@"com.apple.MobileAddressBook"]; }
+- (void)qAdd {
+    if (!self.number.length) return;
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"phonemagic://save?n=" stringByAppendingString:self.number]] options:@{} completionHandler:nil];
 }
 
 - (void)qMute {

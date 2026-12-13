@@ -46,7 +46,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 10;
+        case QDSecCall: return 12;
         case QDSecStorage: return 6;
         default:         return 1;
     }
@@ -287,13 +287,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecCall: {
-            if (ip.row >= 5 && ip.row <= 8) {
+            if (ip.row >= 5 && ip.row <= 10) {
                 NSArray *sl = @[@[@"Vị trí dọc (pt)", @"cardY", @0, @-60, @600], @[@"Vị trí ngang (pt)", @"cardX", @0, @-120, @120],
-                                @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130]];
+                                @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130],
+                                @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc icon bên trong", @"iconRadius", @9, @0, @22]];
                 NSArray *d = sl[ip.row - 5];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
             }
-            if (ip.row == 9) {
+            if (ip.row == 11) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.textLabel.text = @"Xem thử khung (6 giây)";
                 cell.textLabel.textColor = UIColor.systemGreenColor;
@@ -369,7 +370,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
-    } else if (ip.section == QDSecCall && ip.row == 9) {
+    } else if (ip.section == QDSecCall && ip.row == 11) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
         QDFlash(self, @"Khung mẫu hiện ở trên cùng. Kéo các thanh để chỉnh, khung đổi ngay (tự tắt sau 6 giây không chỉnh).");
     } else if (ip.section == QDSecBlock) {
