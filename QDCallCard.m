@@ -726,7 +726,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGFloat gap = 6;
     CGSize ds;
     if (bst == 1) {   // B: 1 hàng 8 nút tròn trong thanh
-        CGFloat d = round(32 * bsz), pad = 6, g = 4;
+        CGFloat pad = 6, g = 4, maxW = UIScreen.mainScreen.bounds.size.width - 16;
+        CGFloat d = MIN(round(32 * bsz), floor((maxW - 2 * pad - 7 * g) / 8));   // không tràn màn hình khi phóng to
         for (NSUInteger i = 0; i < self.quick.count; i++)
             self.quick[i].frame = CGRectMake(pad + i * (d + g), pad, d, d);
         ds = CGSizeMake(2 * pad + 8 * d + 7 * g, 2 * pad + d);
@@ -753,8 +754,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         bc.background.cornerRadius = bst == 1 ? MIN(w / 2, ir * 1.6) : ir * bsz;
         UIColor *fg = bc.baseForegroundColor ?: UIColor.whiteColor;
         if (bst == 2) {
-            UIVisualEffectView *fx = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:LM ? UIBlurEffectStyleSystemThinMaterialLight : UIBlurEffectStyleSystemThinMaterialDark]];
-            bc.background.customView = fx;
+            UIBlurEffectStyle st = LM ? UIBlurEffectStyleSystemThinMaterialLight : UIBlurEffectStyleSystemThinMaterialDark;
+            UIVisualEffectView *fx = [bc.background.customView isKindOfClass:UIVisualEffectView.class] ? (UIVisualEffectView *)bc.background.customView : nil;
+            if (!fx) { fx = [UIVisualEffectView new]; bc.background.customView = fx; }   // dùng lại, không tạo mới mỗi 0,5 giây
+            fx.effect = [UIBlurEffect effectWithStyle:st];
             bc.background.backgroundColor = [fg colorWithAlphaComponent:0.14];
         } else {
             bc.background.customView = nil;
