@@ -148,6 +148,8 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 #pragma mark - Khung cuộc gọi
 
 BOOL QDCallCardSuppressSystemUI(void);
+BOOL QDCallCardOverlayShowing(void);
+void QDCallCardDismissOverlay(void);
 void QDCallCardRefreshSystemUI(void);
 void QDCallCardApplyOverlay(UIViewController *vc);
 
@@ -163,7 +165,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) UIView *pad;
 @property (nonatomic, copy) NSString *prevApp;      // app đang mở trước khi gọi
 @property (nonatomic) BOOL dismissedFull;            // đã đẩy màn hình gọi mặc định xuống (1 lần / cuộc)
-@property (nonatomic, strong) NSDate *fullSince;
+@property (nonatomic, strong) NSDate *fullSince, *overlaySince;
 @property (nonatomic) BOOL forceFull;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
@@ -311,7 +313,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (![uid isKindOfClass:NSString.class]) uid = [NSString stringWithFormat:@"%p", call];
     // Chỉ cuộc gọi di động thường (bỏ qua Zalo/FaceTime… qua CallKit)
     NSString *pid = ccKV(ccKV(call, @"provider"), @"identifier");
-    if ([pid isKindOfClass:NSString.class] && pid.length && ![pid hasPrefix:@"com.apple.coretelephony"] && ![pid isEqualToString:@"com.apple.telephonyutilities.callservicesd"]) return;
+    BOOL voip = [pid isKindOfClass:NSString.class] && pid.length && ![pid hasPrefix:@"com.apple.coretelephony"] && ![pid isEqualToString:@"com.apple.telephonyutilities.callservicesd"];
+    if (voip && ([pid containsString:@"facetime"] || [pid containsString:@"FaceTime"])) return;   // FaceTime: để iOS lo
 
     if (status == 6 || status == 5) {
         if ([uid isEqualToString:self.uid]) [self callEnded];
@@ -326,7 +329,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         self.call = call;
         self.incoming = !outgoing;
         self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
-        self.dismissedFull = NO; self.fullSince = nil; self.forceFull = NO;
+        self.dismissedFull = NO; self.fullSince = nil; self.overlaySince = nil; self.forceFull = NO;
         NSString *fb = [self frontmostBundle];
         self.prevApp = [fb isEqualToString:@"com.apple.InCallService"] ? nil : fb;
         self.connectDate = nil;
@@ -334,6 +337,20 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         if (![raw isKindOfClass:NSString.class]) raw = ccKV(call, @"destinationID");
         self.number = ccNorm(raw);
         self.name = nil; self.history = nil;
+        if (voip) {
+            // Cuộc gọi qua app (Zalo, Messenger…): tên hiển thị từ CallKit, ID không phải số điện thoại
+            NSString *dn = ccKV(call, @"displayName");
+            NSString *app = ccKV(ccKV(call, @"provider"), @"localizedName");
+            if (![dn isKindOfClass:NSString.class] || !dn.length) dn = nil;
+            if (![app isKindOfClass:NSString.class] || !app.length) app = @"Ứng dụng";
+            self.name = dn ? [NSString stringWithFormat:@"%@ · %@", dn, app] : app;
+            if (self.number.length < 8 || self.number.length > 12) self.number = @"";
+            [self hideSheet];
+            self.call = call;
+            if (status == 1) { self.connected = YES; self.everConnected = YES; self.connectDate = [NSDate date]; }
+            [self show];
+            return;
+        }
         NSString *n = self.number;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSString *nm = ccContactName(n), *h = ccHistory(n);
@@ -447,6 +464,12 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)tickUpdate {
     QDCallCardRefreshSystemUI();
+    // Màn hình gọi iOS (đã trong suốt) vẫn nằm trên cùng -> vuốt lần đầu chỉ để đóng nó. Đóng luôn cho vuốt 1 lần là được.
+    if (self.uid && !self.preview && !self.dismissedFull && QDCallCardSuppressSystemUI() && (self.connected || !self.incoming)
+        && ![self isLocked] && QDCallCardOverlayShowing()) {
+        if (!self.overlaySince) self.overlaySince = [NSDate date];
+        else if (-self.overlaySince.timeIntervalSinceNow >= 0.4) { self.dismissedFull = YES; QDCallCardDismissOverlay(); }
+    }
     if (self.uid && !self.preview) [self maybeDismissFullScreen];
     BOOL hide = [self shouldHideForSystemUI];
     self.card.alpha = hide ? 0 : 1;
@@ -988,4 +1011,36 @@ BOOL QDCallCardWindowIsHiddenOverlay(UIWindow *w) {
 BOOL QDCallCardWantsCompact(void) {
     CFPreferencesAppSynchronize(CALL_DOMAIN);
     return cfgBool(@"card", YES) && cfgBool(@"hideDefault", YES) && !QDCallCard.shared.forceFull;
+}
+
+// Phiên trình bày màn hình gọi của SpringBoard (ghi lại khi khởi tạo, xem QuickDialClip.x)
+static NSHashTable *qdSessions;
+void QDCallCardAddSession(id s) {
+    if (!s) return;
+    if (!qdSessions) qdSessions = [NSHashTable weakObjectsHashTable];
+    [qdSessions addObject:s];
+}
+BOOL QDCallCardOverlayShowing(void) {
+    for (UIViewController *vc in qdOverlays.allObjects) if (vc.isViewLoaded && vc.view.window && !vc.view.window.hidden) return YES;
+    return NO;
+}
+void QDCallCardDismissOverlay(void) {
+    @try {
+        SEL s1 = NSSelectorFromString(@"_performTransientOverlayDismissalTransitionAnimated:shouldInsertIntoSwitcherModel:analyticsSource:completion:");
+        BOOL done = NO;
+        for (id ses in qdSessions.allObjects) {
+            if ([ses respondsToSelector:s1]) {
+                ((void (*)(id, SEL, BOOL, BOOL, long, id))objc_msgSend)(ses, s1, YES, NO, 0, nil);
+                done = YES;
+            }
+        }
+        if (done) return;
+        // Dự phòng: nhờ bộ quản lý overlay đóng
+        id mgr = nil;
+        @try { mgr = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"]; } @catch (NSException *e) {}
+        SEL s2 = NSSelectorFromString(@"dismissTransientOverlayViewController:animated:completion:");
+        if (mgr && [mgr respondsToSelector:s2])
+            for (UIViewController *vc in qdOverlays.allObjects)
+                ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mgr, s2, vc, YES, nil);
+    } @catch (NSException *e) {}
 }

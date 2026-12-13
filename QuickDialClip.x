@@ -178,7 +178,13 @@ extern BOOL QDCallCardWantsCompact(void);
 
 // Cách của NiceCall: luôn trình bày màn hình gọi iOS dạng overlay (kể cả khi mở khoá, gọi đi)
 // thay vì mở hẳn app InCallService -> overlay bị làm trong suốt ngay, không hiện rồi mới ẩn
+extern void QDCallCardAddSession(id s);
 %hook SBInCallPresentationSession
+- (id)initWithReference:(id)r sceneIdentityProvider:(id)p presentationBinder:(id)b {
+    id x = %orig;
+    QDCallCardAddSession(x);
+    return x;
+}
 - (BOOL)_shouldUseTransientOverlayForFullScreenPresentation {
     if (QDCallCardWantsCompact()) return YES;
     return %orig;
