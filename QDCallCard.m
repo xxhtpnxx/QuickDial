@@ -1060,15 +1060,18 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 12, 2, 24);
         CGFloat bsc = cfgNum(@"btnSize", 100, 60, 160) / 100.0;
         BOOL round0 = (NSInteger)cfgNum(@"iconShape", 0, 0, 1) == 1;   // 0 chữ nhật, 1 tròn
-        CGFloat maxW = floor((cw - 2 * pad - 3 * gap) / 4);
+        NSInteger cols = (NSInteger)cfgNum(@"iconRows", 0, 0, 1) == 1 ? 8 : 4;   // 1 dòng (8 ô) hoặc 2 dòng (4 ô)
+        if (cols == 8) { gap = MIN(gap, 6); pad = MIN(pad, 10); }
+        CGFloat maxW = floor((cw - 2 * pad - (cols - 1) * gap) / cols);
         CGFloat by = 2, bw = MIN(maxW, round(62 * bsc)), bh = round(44 * bsc);
         CGFloat dia = MIN(maxW, round(44 * bsc)), capH = round(13 * MAX(0.8, bsc));
         if (round0) { bw = MIN(maxW, MAX(dia, round(58 * bsc))); bh = dia + 2 + capH; }
-        CGFloat gx = round((cw - (4 * bw + 3 * gap)) / 2);
+        CGFloat gx = round((cw - (cols * bw + (cols - 1) * gap)) / 2);
+        BOOL border = cfgBool(@"iconBorder", YES);
         if (bst != 0) for (UILabel *cl in self.quickCaps) cl.hidden = YES;
         for (NSUInteger i = 0; i < self.quick.count && bst == 0; i++) {
             UIButton *b = self.quick[i];
-            CGFloat cx0 = gx + (i % 4) * (bw + gap), cy0 = by + (i / 4) * (bh + gap);
+            CGFloat cx0 = gx + (i % cols) * (bw + gap), cy0 = by + (i / cols) * (bh + gap);
             UILabel *cap = self.quickCaps[i];
             cap.hidden = !round0;
             if (round0) {
@@ -1086,6 +1089,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             bc.background.customView = nil;
             UIColor *fg = bc.baseForegroundColor ?: UIColor.whiteColor;
             bc.background.backgroundColor = UIColor.clearColor;
+            bc.background.strokeWidth = border ? 1.2 : 0;   // bật/tắt khung (viền) quanh icon
             // Icon + chữ nhỏ/to theo "Kích thước các ô nút", chữ luôn 1 dòng
             CGFloat fs = round(10 * bsc * 2) / 2;
             bc.image = [UIImage systemImageNamed:self.quickIcons[i] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:round(13 * bsc) weight:UIImageSymbolWeightMedium]];
@@ -1111,7 +1115,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             }
             b.configuration = bc;
         }
-        CGFloat cy = bst == 0 ? by + 2 * bh + gap + 12 : 6;
+        NSInteger rowsN = bst == 0 ? (8 / cols) : 0;
+        CGFloat cy = bst == 0 ? by + rowsN * bh + (rowsN - 1) * gap + 12 : 6;
         if (self.showPad) {
             self.infoLabel.hidden = YES;
             [self.more viewWithTag:77].frame = CGRectMake(14, cy, cw - 28, 0.5);
