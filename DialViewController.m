@@ -1036,7 +1036,11 @@ static NSString *QDInitials(NSString *name) {
     });
     CGFloat cf = QDSettingChipFont();
     for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.2 * QDSettingChipHeight() / 100.0);
-    UIColor *chipBg = [UIColor colorWithWhite:0.13 alpha:QDSettingChipAlpha() / 100.0];
+    UIColor *chipBg = QDAppBackgroundActive() ? [UIColor colorWithWhite:1 alpha:0.10 * QDSettingChipAlpha() / 100.0]   // nền app tuỳ chọn: ô kính sáng nhẹ
+                                              : [UIColor colorWithWhite:0.13 alpha:QDSettingChipAlpha() / 100.0];
+    UIButtonConfiguration *sc0 = self.summaryButton.configuration;
+    sc0.baseBackgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.13 alpha:1]);
+    self.summaryButton.configuration = sc0;
     NSInteger showRows = QDSettingRecentCount() / 2;
     for (NSUInteger r = 0; r < self.gridRowViews.count; r++) self.gridRowViews[r].hidden = (NSInteger)r >= showRows;
     CGFloat radius = QDSettingChipRadius();

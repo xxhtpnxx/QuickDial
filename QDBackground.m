@@ -105,12 +105,12 @@ NSArray<NSString *> *QDBGModeNames(void) {
 #pragma mark - Nền app
 
 BOOL QDAppBackgroundActive(void) { return [NSUserDefaults.standardUserDefaults integerForKey:@"set.appBgMode"] != QDBGDefault; }
-UIColor *QDAppPanelColor(UIColor *original) { return QDAppBackgroundActive() ? [UIColor colorWithWhite:0 alpha:0.32] : original; }
+UIColor *QDAppPanelColor(UIColor *original) { return QDAppBackgroundActive() ? [UIColor colorWithWhite:1 alpha:0.08] : original; }   // lớp kính sáng nhẹ, đồng bộ với nền
 void QDAppStyleHeader(UIView *v) {
     if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
     UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
     UIBackgroundConfiguration *bc = [UIBackgroundConfiguration listPlainHeaderFooterConfiguration];
-    if (QDAppBackgroundActive()) bc.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    if (QDAppBackgroundActive()) bc.backgroundColor = [UIColor colorWithWhite:1 alpha:0.06];
     h.backgroundConfiguration = bc;
 }
 
