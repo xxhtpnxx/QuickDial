@@ -4,6 +4,7 @@
 #import "QDSettings.h"
 #import "QDBackup.h"
 #import "QDBlock.h"
+#import "PhoneUtils.h"
 #import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -45,7 +46,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 4;
+        case QDSecCall: return 10;
         case QDSecStorage: return 6;
         default:         return 1;
     }
@@ -74,7 +75,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecCall)
-        return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ.";
+        return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ. Bấm \"Xem thử khung\" rồi kéo các thanh để chỉnh vị trí – khung mẫu đổi ngay.";
     if (s == QDSecStorage)
         return @"Lịch sử cuộc gọi là của iOS, Phone Magic chỉ đọc và chỉ tải số cuộc đã chọn ở trên, nên lịch sử nhiều lên không làm app chậm. Xoá ghi âm luôn giữ lại các bản đã gắn ★ trong Ghi âm XS.";
     if (s == QDSecBackup) {
@@ -286,7 +287,22 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecCall: {
-            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
+            if (ip.row >= 5 && ip.row <= 8) {
+                NSArray *sl = @[@[@"Vị trí dọc (pt)", @"cardY", @0, @-60, @600], @[@"Vị trí ngang (pt)", @"cardX", @0, @-120, @120],
+                                @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130]];
+                NSArray *d = sl[ip.row - 5];
+                return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
+            }
+            if (ip.row == 9) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.textLabel.text = @"Xem thử khung (6 giây)";
+                cell.textLabel.textColor = UIColor.systemGreenColor;
+                cell.imageView.image = [UIImage systemImageNamed:@"eye"];
+                cell.imageView.tintColor = UIColor.systemGreenColor;
+                return cell;
+            }
+            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Hiện cả trên màn hình cuộc gọi / khoá máy", @"showOnFull"],
+                              @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
                               @[@"Bảng nhanh sau cuộc gọi", @"afterSheet"], @[@"Ẩn chấm REC riêng của Ghi âm XS", @"hideCRXS"]];
             NSString *key = rows[ip.row][1];
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -313,6 +329,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 }
                 CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)@(on), CFSTR("com.tweak.quickdial.call"));
                 CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
             }] forControlEvents:UIControlEventValueChanged];
             cell.accessoryView = sw;
             return cell;
@@ -352,6 +369,9 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecCall && ip.row == 9) {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+        QDFlash(self, @"Khung mẫu hiện ở trên cùng. Kéo các thanh để chỉnh, khung đổi ngay (tự tắt sau 6 giây không chỉnh).");
     } else if (ip.section == QDSecBlock) {
         BlockViewController *b = [BlockViewController new];
         if (self.navigationController) [self.navigationController pushViewController:b animated:YES];
@@ -370,6 +390,43 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         QDSettingsReset();
         [tv reloadData];
     }
+}
+
+// Thanh kéo lưu vào com.tweak.quickdial.call, kéo tới đâu khung mẫu đổi theo tới đó
+- (UITableViewCell *)callSlider:(NSString *)title key:(NSString *)key def:(double)def min:(double)lo max:(double)hi {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+    NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR("com.tweak.quickdial.call")));
+    double cur = [v respondsToSelector:@selector(doubleValue)] ? v.doubleValue : def;
+    UILabel *t = [UILabel new];
+    t.font = [UIFont systemFontOfSize:15];
+    t.text = [NSString stringWithFormat:@"%@: %.0f", title, cur];
+    UISlider *sl = [UISlider new];
+    sl.minimumValue = lo; sl.maximumValue = hi; sl.value = cur;
+    sl.minimumTrackTintColor = UIColor.systemGreenColor;
+    __block NSInteger last = lround(cur);
+    [sl addAction:[UIAction actionWithHandler:^(UIAction *a) {
+        NSInteger x = lround(((UISlider *)a.sender).value);
+        t.text = [NSString stringWithFormat:@"%@: %ld", title, (long)x];
+        if (x == last) return;
+        last = x;
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)@(x), CFSTR("com.tweak.quickdial.call"));
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+    }] forControlEvents:UIControlEventValueChanged];
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[t, sl]];
+    st.axis = UILayoutConstraintAxisVertical;
+    st.spacing = 6;
+    st.translatesAutoresizingMaskIntoConstraints = NO;
+    [cell.contentView addSubview:st];
+    [NSLayoutConstraint activateConstraints:@[
+        [st.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
+        [st.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10],
+        [st.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:16],
+        [st.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-16],
+    ]];
+    return cell;
 }
 
 - (void)dismissBlock { [self dismissViewControllerAnimated:YES completion:nil]; }

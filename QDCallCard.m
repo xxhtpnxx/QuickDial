@@ -22,6 +22,12 @@ static BOOL cfgBool(NSString *k, BOOL d) {
     return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : d;
 }
 
+static double cfgNum(NSString *k, double d, double lo, double hi) {
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, CALL_DOMAIN));
+    double x = [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : d;
+    return MAX(lo, MIN(hi, x));
+}
+
 static NSString *ccNorm(NSString *raw) {
     if (![raw isKindOfClass:NSString.class]) return @"";
     NSMutableString *d = [NSMutableString string];
@@ -149,7 +155,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 @property (nonatomic, strong) NSArray<UIButton *> *quick;
 @property (nonatomic, strong) id call;
 @property (nonatomic, copy) NSString *uid, *number, *name, *history;
-@property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected;
+@property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected, preview;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
 @property (nonatomic, strong) NSTimer *sheetTimer;
@@ -175,6 +181,8 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     vc.view.backgroundColor = UIColor.clearColor;
     w.rootViewController = vc;
     w.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    SEL secure = NSSelectorFromString(@"_setSecure:");
+    if ([w respondsToSelector:secure]) ((void (*)(id, SEL, BOOL))objc_msgSend)(w, secure, YES);   // hiện cả trên màn hình khoá
     w.hidden = YES;
     self.window = w;
 
@@ -274,6 +282,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     }
     if (status != 1 && status != 3 && status != 4) return;
 
+    if (self.preview) { self.preview = NO; self.uid = nil; }
     if (![uid isEqualToString:self.uid]) {
         // Cuộc gọi mới
         self.uid = uid;
@@ -322,6 +331,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 #pragma mark Hiển thị
 
 - (BOOL)shouldHideForSystemUI {
+    if (self.preview || cfgBool(@"showOnFull", YES)) return NO;   // mặc định: hiện cả trên màn hình cuộc gọi / khoá máy
     @try {
         id sb = UIApplication.sharedApplication;
         SEL fm = NSSelectorFromString(@"_accessibilityFrontMostApplication");
@@ -335,6 +345,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 }
 
 - (void)show {
+    CFPreferencesAppSynchronize(CALL_DOMAIN);
     if (!cfgBool(@"card", YES)) return;
     [self ensureWindow];
     self.window.hidden = NO;
@@ -387,8 +398,10 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
     CGFloat W = UIScreen.mainScreen.bounds.size.width;
     CGFloat top = self.window.safeAreaInsets.top;
     if (top < 20) top = 59;
-    CGFloat cw = W - 24, x = 12, y = top + 6;
-    if (self.incoming && !self.connected) y = top + 96;   // để chỗ cho khung cuộc gọi đến của iOS
+    CGFloat wp = cfgNum(@"cardWidth", 100, 60, 100) / 100.0;
+    CGFloat cw = round((W - 24) * wp), x = round((W - cw) / 2) + cfgNum(@"cardX", 0, -120, 120);
+    CGFloat y = top + 6 + cfgNum(@"cardY", 0, -60, 600);
+    if (self.incoming && !self.connected && !self.preview) y += 90;   // để chỗ cho khung cuộc gọi đến của iOS
 
     NSString *tag = ccLabel(self.number);
     self.nameLabel.text = self.name ?: (self.number.length ? ccFormat(self.number) : @"Số ẩn");
@@ -453,7 +466,38 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         self.more.frame = CGRectMake(0, h, cw, by + 46 + 12);
         h += self.more.frame.size.height;
     }
-    [UIView animateWithDuration:0.18 animations:^{ self.card.frame = CGRectMake(x, y, cw, h); }];
+    CGFloat sc = cfgNum(@"cardScale", 100, 70, 130) / 100.0;
+    [UIView animateWithDuration:0.18 animations:^{
+        self.card.transform = CGAffineTransformIdentity;
+        self.card.frame = CGRectMake(x, y, cw, h);
+        if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
+            CGFloat dy = h * (sc - 1) / 2;
+            self.card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, dy));
+        }
+    }];
+}
+
+// Xem thử khung (từ Cài đặt) — dữ liệu mẫu, tự tắt sau 6 giây
+- (void)showPreview {
+    if (self.uid && !self.preview) { [self render]; return; }   // đang có cuộc gọi thật
+    if (self.preview) {   // đang xem thử: chỉ vẽ lại + gia hạn
+        [self render];
+    }
+    self.preview = YES;
+    self.uid = @"preview"; self.call = nil;
+    self.incoming = NO; self.connected = YES; self.everConnected = NO; self.expanded = NO;
+    self.number = @"0797806405"; self.name = nil; self.history = @"Lần thứ 4 · lần trước 12/12 19:11";
+    self.connectDate = [NSDate dateWithTimeIntervalSinceNow:-84];
+    self.recStart = [NSDate date];
+    [self show];
+    static NSInteger gen = 0;
+    NSInteger my = ++gen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (my != gen || !self.preview) return;
+        self.preview = NO; self.uid = nil; self.recStart = nil;
+        [self.tick invalidate]; self.tick = nil;
+        self.card.hidden = YES; self.window.hidden = YES;
+    });
 }
 
 - (void)toggleExpand {
@@ -687,6 +731,17 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 
 #pragma mark Ghi âm XS báo bắt đầu / dừng ghi
 
+static void ccPreview(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{ CFPreferencesAppSynchronize(CALL_DOMAIN); [QDCallCard.shared showPreview]; });
+}
+static void ccChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CFPreferencesAppSynchronize(CALL_DOMAIN);
+        if (QDCallCard.shared.preview) [QDCallCard.shared showPreview];   // đang xem thử: giữ thêm 6 giây
+        else if (QDCallCard.shared.uid) [QDCallCard.shared render];
+    });
+}
+
 static void ccRecStart(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
     dispatch_async(dispatch_get_main_queue(), ^{ QDCallCard.shared.recStart = [NSDate date]; [QDCallCard.shared updateSub]; });
 }
@@ -701,6 +756,10 @@ void QDCallCardSetup(void) {
                                                      queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         @try { [QDCallCard.shared callChanged:note.object]; } @catch (NSException *e) {}
     }];
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccPreview,
+                                    CFSTR("com.tweak.quickdial/card-preview"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccChanged,
+                                    CFSTR("com.tweak.quickdial/card-changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccRecStart,
                                     CFSTR("com.htpn.crxs.start.telephony"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccRecStop,
