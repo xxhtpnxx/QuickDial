@@ -363,8 +363,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     [m addSubview:info];
     self.infoLabel = info;
 
-    NSArray *defs = @[@[@"mic.slash", @"Tắt mic", @0xAEAEB2, @"qMute"], @[@"circle.grid.3x3.fill", @"Bàn phím", @0xE5E5EA, @"qPad"],
-                      @[@"person.crop.circle", @"Danh bạ", @0x64D2FF, @"qContacts"], @[@"person.crop.circle.badge.plus", @"Thêm", @0xFF9F0A, @"qAdd"],
+    NSArray *defs = @[@[@"mic.slash", @"Tắt mic", @0xBF5AF2, @"qMute"], @[@"circle.grid.3x3.fill", @"Bàn phím", @0x64D2FF, @"qPad"],
+                      @[@"person.crop.circle", @"Danh bạ", @0x0A84FF, @"qContacts"], @[@"person.crop.circle.badge.plus", @"Thêm", @0xFF9F0A, @"qAdd"],
                       @[@"message.circle", @"Zalo", @0x0A84FF, @"qZalo"], @[@"doc.on.doc", @"Chép", @0xFFD60A, @"qCopy"],
                       @[@"tag", @"Nhãn", @0xFF375F, @"qLabel"], @[@"note.text", @"Ghi chú", @0x30D158, @"qNote"]];
     NSMutableArray *qs = [NSMutableArray array];
@@ -372,19 +372,19 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         NSInteger hex = [d[2] integerValue];
         UIColor *col = [UIColor colorWithRed:((hex >> 16) & 255) / 255.0 green:((hex >> 8) & 255) / 255.0 blue:(hex & 255) / 255.0 alpha:1];
         UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
-        cfg.image = [UIImage systemImageNamed:d[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
+        cfg.image = [UIImage systemImageNamed:d[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]];
         cfg.title = d[1];
         cfg.imagePlacement = NSDirectionalRectEdgeTop;
         cfg.imagePadding = 3;
         cfg.baseForegroundColor = col;
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(5, 2, 5, 2);
         cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
-            NSMutableDictionary *x = [a mutableCopy]; x[NSFontAttributeName] = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium]; return x;
+            NSMutableDictionary *x = [a mutableCopy]; x[NSFontAttributeName] = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold]; return x;
         };
         cfg.background.cornerRadius = 9;
-        cfg.background.strokeWidth = 1;
-        cfg.background.strokeColor = [col colorWithAlphaComponent:0.55];
-        cfg.background.backgroundColor = [col colorWithAlphaComponent:0.12];
+        cfg.background.strokeWidth = 1.2;
+        cfg.background.strokeColor = [col colorWithAlphaComponent:0.7];
+        cfg.background.backgroundColor = UIColor.clearColor;   // nền trong suốt: chỉ viền + icon + chữ màu
         UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
         [b addTarget:self action:NSSelectorFromString(d[3]) forControlEvents:UIControlEventTouchUpInside];
         [m addSubview:b];
@@ -854,8 +854,9 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (self.expanded) {
         CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
         // Lưới icon luôn căn giữa khung; chỉnh lề hai bên + khoảng cách trong Cài đặt
-        CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 6, 2, 16);
-        CGFloat by = 0, bw = floor((cw - 2 * pad - 3 * gap) / 4), bh = 46;
+        CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 12, 2, 24);
+        CGFloat bsc = cfgNum(@"btnSize", 100, 60, 160) / 100.0;
+        CGFloat by = 2, bw = MIN(floor((cw - 2 * pad - 3 * gap) / 4), round(62 * bsc)), bh = round(44 * bsc);
         CGFloat gx = round((cw - (4 * bw + 3 * gap)) / 2);
         for (NSUInteger i = 0; i < self.quick.count && bst == 0; i++) {
             UIButton *b = self.quick[i];
@@ -865,14 +866,18 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             b.alpha = en ? 1 : 0.4;
             UIButtonConfiguration *bc = b.configuration;
             bc.background.cornerRadius = ir;
+            bc.background.customView = nil;
+            UIColor *fg = bc.baseForegroundColor ?: UIColor.whiteColor;
+            bc.background.backgroundColor = UIColor.clearColor;
             if (i == 0) {
                 bc.title = self.muted ? @"Bật mic" : @"Tắt mic";
-                bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
+                bc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium]];
+                if (self.muted) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];   // đang tắt mic: sáng đậm
             }
-            if (i == 1) bc.background.backgroundColor = [UIColor colorWithWhite:LM ? 0 : 1 alpha:self.showPad ? 0.3 : 0.1];
+            if (i == 1 && self.showPad) bc.background.backgroundColor = [fg colorWithAlphaComponent:0.25];
             b.configuration = bc;
         }
-        CGFloat cy = bst == 0 ? by + 2 * bh + gap + 10 : 6;
+        CGFloat cy = bst == 0 ? by + 2 * bh + gap + 12 : 6;
         if (self.showPad) {
             self.infoLabel.hidden = YES;
             [self.more viewWithTag:77].frame = CGRectMake(14, cy, cw - 28, 0.5);

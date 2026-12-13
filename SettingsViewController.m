@@ -400,7 +400,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 return cell;
             }
             if (ip.row == 14) return [self callSlider:@"Lề icon hai bên (căn giữa)" key:@"iconPad" def:14 min:4 max:40];
-            if (ip.row == 15) return [self callSlider:@"Khoảng cách giữa icon" key:@"iconGap" def:6 min:2 max:16];
+            if (ip.row == 15) return [self callSlider:@"Khoảng cách giữa icon" key:@"iconGap" def:12 min:2 max:24];
             if (ip.row == 16) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.textLabel.text = @"Căn giữa khung (đưa vị trí ngang về 0)";
