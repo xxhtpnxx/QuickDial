@@ -261,6 +261,7 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     self.orderLabel.hidden = self.orderPill.hidden = YES;
     self.orderLabel.layer.shadowOpacity = 0;
     self.orderLabel.layer.masksToBounds = YES;
+    self.orderLabel.layer.backgroundColor = nil;
     if (st == 3 || !n.length) return;
     UILabel *L = self.orderLabel; UIView *P = self.orderPill;
     L.hidden = NO; L.text = n;
@@ -268,14 +269,15 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     if (st == 0) {
         L.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightBold];
         L.textColor = UIColor.blackColor;
-        L.backgroundColor = col;
-        L.layer.cornerRadius = 11;
+        L.backgroundColor = UIColor.clearColor;
+        L.layer.backgroundColor = col.CGColor;   // nền vẽ ở layer -> bo tròn mà vẫn có quầng sáng
+        L.layer.cornerRadius = 10;
         L.layer.masksToBounds = NO;
         L.layer.shadowColor = col.CGColor; L.layer.shadowRadius = 5; L.layer.shadowOpacity = 0.9; L.layer.shadowOffset = CGSizeZero;
         [c addObjectsFromArray:@[
             [L.trailingAnchor constraintEqualToAnchor:self.infoButton.leadingAnchor constant:1],
             [L.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [L.widthAnchor constraintEqualToConstant:22], [L.heightAnchor constraintEqualToConstant:22],
+            [L.widthAnchor constraintEqualToConstant:20], [L.heightAnchor constraintEqualToConstant:20],
             [self.nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:L.leadingAnchor constant:-3],
             [self.subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:L.leadingAnchor constant:-3]]];
     } else if (st == 1) {
