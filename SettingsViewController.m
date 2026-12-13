@@ -46,7 +46,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 12;
+        case QDSecCall: return 13;
         case QDSecStorage: return 6;
         default:         return 1;
     }
@@ -287,14 +287,14 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecCall: {
-            if (ip.row >= 5 && ip.row <= 10) {
+            if (ip.row >= 6 && ip.row <= 11) {
                 NSArray *sl = @[@[@"Vị trí dọc (pt)", @"cardY", @0, @-60, @600], @[@"Vị trí ngang (pt)", @"cardX", @0, @-120, @120],
                                 @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130],
                                 @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc icon bên trong", @"iconRadius", @9, @0, @22]];
-                NSArray *d = sl[ip.row - 5];
+                NSArray *d = sl[ip.row - 6];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
             }
-            if (ip.row == 11) {
+            if (ip.row == 12) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.textLabel.text = @"Xem thử khung (6 giây)";
                 cell.textLabel.textColor = UIColor.systemGreenColor;
@@ -302,7 +302,8 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.imageView.tintColor = UIColor.systemGreenColor;
                 return cell;
             }
-            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Hiện cả trên màn hình cuộc gọi / khoá máy", @"showOnFull"],
+            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Ẩn màn hình gọi mặc định (chỉ còn khung)", @"hideDefault"],
+                              @[@"Hiện cả trên màn hình cuộc gọi / khoá máy", @"showOnFull"],
                               @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
                               @[@"Bảng nhanh sau cuộc gọi", @"afterSheet"], @[@"Ẩn chấm REC riêng của Ghi âm XS", @"hideCRXS"]];
             NSString *key = rows[ip.row][1];
@@ -370,7 +371,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
-    } else if (ip.section == QDSecCall && ip.row == 11) {
+    } else if (ip.section == QDSecCall && ip.row == 12) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
         QDFlash(self, @"Khung mẫu hiện ở trên cùng. Kéo các thanh để chỉnh, khung đổi ngay (tự tắt sau 6 giây không chỉnh).");
     } else if (ip.section == QDSecBlock) {

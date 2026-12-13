@@ -157,6 +157,9 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 @property (nonatomic, copy) NSString *uid, *number, *name, *history;
 @property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected, preview, showPad;
 @property (nonatomic, strong) UIView *pad;
+@property (nonatomic, copy) NSString *prevApp;      // app đang mở trước khi gọi
+@property (nonatomic) BOOL dismissedFull;            // đã đẩy màn hình gọi mặc định xuống (1 lần / cuộc)
+@property (nonatomic, strong) NSDate *fullSince;
 @property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
@@ -315,6 +318,9 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
         self.call = call;
         self.incoming = !outgoing;
         self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
+        self.dismissedFull = NO; self.fullSince = nil;
+        NSString *fb = [self frontmostBundle];
+        self.prevApp = [fb isEqualToString:@"com.apple.InCallService"] ? nil : fb;
         self.connectDate = nil;
         NSString *raw = ccKV(ccKV(call, @"handle"), @"value");
         if (![raw isKindOfClass:NSString.class]) raw = ccKV(call, @"destinationID");
@@ -356,6 +362,40 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 
 #pragma mark Hiển thị
 
+- (NSString *)frontmostBundle {
+    @try {
+        id sb = UIApplication.sharedApplication;
+        SEL fm = NSSelectorFromString(@"_accessibilityFrontMostApplication");
+        id app = [sb respondsToSelector:fm] ? ((id (*)(id, SEL))objc_msgSend)(sb, fm) : nil;
+        NSString *bid = ccKV(app, @"bundleIdentifier");
+        return [bid isKindOfClass:NSString.class] ? bid : nil;
+    } @catch (NSException *e) { return nil; }
+}
+- (BOOL)isLocked {
+    @try {
+        id lsm = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("SBLockScreenManager"), NSSelectorFromString(@"sharedInstance"));
+        return [ccKV(lsm, @"isUILocked") boolValue];
+    } @catch (NSException *e) { return NO; }
+}
+
+// Đẩy màn hình cuộc gọi mặc định của iOS xuống (về app trước đó / màn hình chính), chỉ còn khung + Dynamic Island
+- (void)maybeDismissFullScreen {
+    if (self.preview || self.dismissedFull || !cfgBool(@"hideDefault", YES)) return;
+    if (self.incoming && !self.connected) return;           // cuộc gọi đến chưa nghe: để iOS xử lý
+    if (![[self frontmostBundle] isEqualToString:@"com.apple.InCallService"] || [self isLocked]) { self.fullSince = nil; return; }
+    if (!self.fullSince) { self.fullSince = [NSDate date]; return; }
+    if (-self.fullSince.timeIntervalSinceNow < 0.7) return;  // đợi màn hình gọi hiện xong
+    self.dismissedFull = YES;
+    NSString *back = self.prevApp;
+    id sb = UIApplication.sharedApplication;
+    if (back.length && ![back isEqualToString:@"com.apple.InCallService"]) {
+        SEL l = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+        if ([sb respondsToSelector:l]) { ((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)(sb, l, back, NO); return; }
+    }
+    SEL home = NSSelectorFromString(@"_simulateHomeButtonPress");
+    if ([sb respondsToSelector:home]) ((void (*)(id, SEL))objc_msgSend)(sb, home);
+}
+
 - (BOOL)shouldHideForSystemUI {
     if (self.preview || cfgBool(@"showOnFull", YES)) return NO;   // mặc định: hiện cả trên màn hình cuộc gọi / khoá máy
     @try {
@@ -384,6 +424,7 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 }
 
 - (void)tickUpdate {
+    if (self.uid && !self.preview) [self maybeDismissFullScreen];
     BOOL hide = [self shouldHideForSystemUI];
     self.card.alpha = hide ? 0 : 1;
     self.card.userInteractionEnabled = !hide;
