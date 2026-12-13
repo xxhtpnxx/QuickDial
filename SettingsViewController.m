@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 22;
+        case QDSecCall: return 23;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -407,6 +407,27 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.textLabel.textColor = UIColor.systemGreenColor;
                 cell.imageView.image = [UIImage systemImageNamed:@"align.horizontal.center"];
                 cell.imageView.tintColor = UIColor.systemGreenColor;
+                return cell;
+            }
+            if (ip.row == 22) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerPos"), CFSTR("com.tweak.quickdial.call")));
+                UISegmentedControl *sg = [[UISegmentedControl alloc] initWithItems:@[@"Dòng chữ: dưới tên", @"Cuối thông tin"]];
+                sg.selectedSegmentIndex = MAX(0, MIN(1, v.integerValue));
+                sg.translatesAutoresizingMaskIntoConstraints = NO;
+                [sg addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                    CFPreferencesSetAppValue(CFSTR("footerPos"), (__bridge CFPropertyListRef)@(((UISegmentedControl *)a.sender).selectedSegmentIndex), CFSTR("com.tweak.quickdial.call"));
+                    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+                }] forControlEvents:UIControlEventValueChanged];
+                [cell.contentView addSubview:sg];
+                [NSLayoutConstraint activateConstraints:@[
+                    [sg.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor],
+                    [sg.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor],
+                    [sg.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10],
+                    [sg.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10]]];
                 return cell;
             }
             if (ip.row == 13) {

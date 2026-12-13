@@ -200,6 +200,12 @@ static NSString *ccVoipName(id call, NSString *raw) {
     if (h.length && !ccLooksLikePhone(h)) return h;
     return phone ? ccFormat(ccNorm(phone)) : nil;
 }
+static NSString *ccFooter(void) {
+    id ft = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerText"), CALL_DOMAIN));
+    NSString *f = [ft isKindOfClass:NSString.class] ? ft : @"iPhone 14 Pro Max 1TB - iOS 16.5 Jailbreak";
+    f = [f stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return f.length ? f : nil;
+}
 static id ccCenter(void) {
     dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
     Class cc = objc_getClass("TUCallCenter");
@@ -235,7 +241,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) QDPassWindow *window;
 @property (nonatomic, strong) UIView *card, *more, *sheet;
 @property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
-@property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel;
+@property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel, *footLabel;
+@property (nonatomic, strong) UIView *footSep;
 @property (nonatomic, strong) NSArray<UIButton *> *quick;
 @property (nonatomic, strong) id call;
 @property (nonatomic, copy) NSString *uid, *number, *name, *history;
@@ -337,6 +344,9 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.nameLabel = lbl([UIFont systemFontOfSize:18 weight:UIFontWeightSemibold], UIColor.whiteColor);
     self.subLabel = lbl([UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium], [UIColor colorWithWhite:0.82 alpha:1]);
     self.tagLabel = lbl([UIFont systemFontOfSize:13 weight:UIFontWeightSemibold], UIColor.systemPinkColor);
+    self.footLabel = lbl([UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold], [UIColor colorWithRed:0.25 green:0.9 blue:0.85 alpha:1]);
+    self.footSep = [UIView new];
+    [c addSubview:self.footSep];
 
     UIView *m = [UIView new];
     m.hidden = YES;
@@ -814,6 +824,24 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.tagLabel.frame = CGRectMake(lx, ty + 42, lw, 18);
     self.tagLabel.hidden = !tag;
 
+    // Dòng chữ riêng: 0 = ngay dưới hàng tên (luôn hiện), 1 = cuối phần thông tin (khi mở rộng)
+    NSString *footer = ccFooter();
+    BOOL footTop = footer && (NSInteger)cfgNum(@"footerPos", 0, 0, 1) == 0;
+    self.footLabel.hidden = !footTop;
+    self.footSep.hidden = !footTop || self.expanded;
+    if (footTop) {
+        self.footLabel.text = footer;
+        self.footSep.backgroundColor = LM ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.15];
+        if (self.expanded) {
+            self.footLabel.frame = CGRectMake(14, h - 6, cw - 28, 18);
+            h += 14;
+        } else {
+            self.footSep.frame = CGRectMake(14, h, cw - 28, 0.5);
+            self.footLabel.frame = CGRectMake(14, h + 4, cw - 28, 18);
+            h += 26;
+        }
+    }
+
     // Kiểu nút: 0 trong khung (mở rộng mới thấy), 1 thanh ngang dưới khung, 2 lưới kính mờ dưới khung
     NSInteger bst = (NSInteger)cfgNum(@"btnStyle", 0, 0, 2);
     CGFloat bsz = cfgNum(@"btnSize", 100, 60, 160) / 100.0;
@@ -881,10 +909,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             if (note) line(@"Ghi chú", note);
             [info addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:12.5] range:NSMakeRange(0, info.length)];
             // Dòng chữ riêng luôn nằm cuối (sửa trong Cài đặt; để trống = ẩn)
-            id ft = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerText"), CALL_DOMAIN));
-            NSString *footer = [ft isKindOfClass:NSString.class] ? ft : @"iPhone 14 Pro Max 1TB - iOS 16.5 Jailbreak";
-            footer = [footer stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if (footer.length) {
+            if (footer.length && !footTop) {
                 if (info.length) [info appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
                 [info appendAttributedString:[[NSAttributedString alloc] initWithString:footer attributes:@{
                     NSForegroundColorAttributeName: [UIColor colorWithRed:0.25 green:0.9 blue:0.85 alpha:1],
