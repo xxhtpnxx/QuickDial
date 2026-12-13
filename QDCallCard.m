@@ -983,3 +983,9 @@ BOOL QDCallCardWindowIsHiddenOverlay(UIWindow *w) {
     for (UIViewController *vc in qdOverlays.allObjects) if (vc.isViewLoaded && vc.view.window == w) return YES;
     return NO;
 }
+
+// Người dùng muốn thu gọn màn hình gọi iOS (không cần biết đã có cuộc gọi chưa)
+BOOL QDCallCardWantsCompact(void) {
+    CFPreferencesAppSynchronize(CALL_DOMAIN);
+    return cfgBool(@"card", YES) && cfgBool(@"hideDefault", YES) && !QDCallCard.shared.forceFull;
+}
