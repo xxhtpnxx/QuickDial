@@ -1152,6 +1152,42 @@ void QDCallCardAddSession(id s) {
     if (!qdSessions) qdSessions = [NSHashTable weakObjectsHashTable];
     [qdSessions addObject:s];
 }
+
+// Tìm bộ quản lý overlay của SpringBoard ở nhiều chỗ
+static id qdOverlayManager(id presenter) {
+    NSString *k = @"transientOverlayPresentationManager";
+    NSMutableArray *srcs = [NSMutableArray array];
+    if (presenter) [srcs addObject:presenter];
+    [srcs addObject:UIApplication.sharedApplication];
+    Class mw = objc_getClass("SBMainWorkspace");
+    for (NSString *cm in @[@"sharedInstance", @"mainWorkspace"]) {
+        SEL sl = NSSelectorFromString(cm);
+        if (mw && [mw respondsToSelector:sl]) { id w = ((id (*)(id, SEL))objc_msgSend)(mw, sl); if (w) [srcs addObject:w]; }
+    }
+    Class wk = objc_getClass("SBWorkspace");
+    if (wk && [wk respondsToSelector:NSSelectorFromString(@"mainWorkspace")]) { id w = ((id (*)(id, SEL))objc_msgSend)(wk, NSSelectorFromString(@"mainWorkspace")); if (w) [srcs addObject:w]; }
+    for (id o in srcs) {
+        for (NSString *key in @[k, @"_transientOverlayPresentationManager", @"presentationManager", @"_presentationManager"]) {
+            id m = nil;
+            @try { m = [o valueForKey:key]; } @catch (NSException *e) {}
+            if (m) { QDLog(@"mgr: tìm thấy %@ qua %@.%@", NSStringFromClass([m class]), NSStringFromClass([o class]), key); return m; }
+        }
+    }
+    return nil;
+}
+static void qdDumpMethods(Class c, NSString *tag) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (Class k = c; k && k != NSObject.class && out.count < 60; k = class_getSuperclass(k)) {
+        unsigned int n = 0; Method *ms = class_copyMethodList(k, &n);
+        for (unsigned int i = 0; i < n; i++) {
+            NSString *nm = NSStringFromSelector(method_getName(ms[i]));
+            NSString *l = nm.lowercaseString;
+            if ([l containsString:@"dismiss"] || [l containsString:@"manager"] || [l containsString:@"deactivat"]) [out addObject:[NSString stringWithFormat:@"%s:%@", class_getName(k), nm]];
+        }
+        free(ms);
+    }
+    QDLog(@"methods %@: %@", tag, [out componentsJoinedByString:@" | "]);
+}
 BOOL QDCallCardOverlayShowing(void) {
     for (UIViewController *vc in qdOverlays.allObjects) if (vc.isViewLoaded && vc.view.window && !vc.view.window.hidden) return YES;
     return NO;
@@ -1172,7 +1208,9 @@ void QDCallCardDismissOverlay(void) {
             QDLog(@"dismiss: overlay vẫn còn, thử cách 2");
             // Cách NiceCall: bộ quản lý overlay -> _dismissEntity: cho entity màn hình gọi
             @try {
-                id mg = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"];
+                id dl = nil;
+                for (UIViewController *ov in qdOverlays.allObjects) { @try { dl = [ov valueForKey:@"transientOverlayDelegate"]; } @catch (NSException *x) {} if (dl) break; }
+                id mg = qdOverlayManager(dl);
                 NSMutableArray *ents = [NSMutableArray array];
                 @try { id es = [mg valueForKey:@"_entities"]; if ([es isKindOfClass:NSArray.class]) [ents addObjectsFromArray:es]; } @catch (NSException *x) {}
                 SEL top = NSSelectorFromString(@"_topmostPresentedEntity");
@@ -1203,7 +1241,8 @@ void QDCallCardDismissOverlay(void) {
                 SEL rq = NSSelectorFromString(@"transientOverlayViewControllerRequestsDismissal:");
                 if (del && [del respondsToSelector:rq]) { ((void (*)(id, SEL, id))objc_msgSend)(del, rq, vc); QDLog(@"dismiss2: requestsDismissal ok"); }
                 id mgr = nil;
-                @try { mgr = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"]; } @catch (NSException *e) {}
+                mgr = qdOverlayManager(del);
+                static BOOL dumped; if (!dumped) { dumped = YES; qdDumpMethods([del class], @"presenter"); qdDumpMethods(vc.class, @"vc"); for (id ses in qdSessions.allObjects) qdDumpMethods([ses class], @"session"); }
                 SEL s2 = NSSelectorFromString(@"dismissTransientOverlayViewController:animated:completion:");
                 QDLog(@"dismiss2: mgr=%@ responds=%d", NSStringFromClass([mgr class]), [mgr respondsToSelector:s2]);
                 if (mgr && [mgr respondsToSelector:s2]) ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mgr, s2, vc, YES, nil);

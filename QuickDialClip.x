@@ -222,6 +222,7 @@ extern void QDCallCardAddSession(id s);
 }
 - (BOOL)_shouldUseTransientOverlayForFullScreenPresentation {
     QDLog(@"shouldUseTransientOverlay? compact=%d", QDCallCardWantsCompact());
+    QDCallCardAddSession(self);   // log cho thấy init không bắt được -> ghi lại phiên ở đây
     if (QDCallCardWantsCompact()) return YES;
     return %orig;
 }
