@@ -167,13 +167,38 @@ static NSString *ccHistoryName(NSString *addr) {
     sqlite3_close(db);
     return ccLooksLikeID(out) ? nil : out;
 }
+static BOOL ccLooksLikePhone(NSString *x) {
+    if (![x isKindOfClass:NSString.class]) return NO;
+    NSCharacterSet *ok = [NSCharacterSet characterSetWithCharactersInString:@"+0123456789 .-()"];
+    if ([x rangeOfCharacterFromSet:ok.invertedSet].location != NSNotFound) return NO;
+    NSUInteger d = 0; for (NSUInteger k = 0; k < x.length; k++) { unichar ch = [x characterAtIndex:k]; if (ch >= 0x30 && ch <= 0x39) d++; }
+    return d >= 8;
+}
 static NSString *ccVoipName(id call, NSString *raw) {
+    NSString *phone = ccLooksLikePhone(raw) ? raw : nil;
+    NSString *best = nil;
     for (NSString *k in @[@"callerNameFromNetwork", @"localizedCallerName", @"name", @"displayName"]) {
         NSString *v = nil;
         @try { v = [call valueForKey:k]; } @catch (NSException *e) {}
-        if ([v isKindOfClass:NSString.class] && v.length && ![v isEqualToString:raw] && !ccLooksLikeID(v)) return v;
+        if (![v isKindOfClass:NSString.class] || !v.length) continue;
+        if (ccLooksLikePhone(v)) { if (!phone) phone = v; continue; }   // Zalo hay gửi số "+849..." làm tên
+        if ([v isEqualToString:raw] || ccLooksLikeID(v)) continue;
+        best = v; break;
     }
-    return ccHistoryName(raw);
+    if (best) return best;
+    if (phone) {
+        NSString *n = ccNorm(phone);
+        NSString *nm = ccLabel(n) ?: ccContactName(n);
+        if (nm.length) return nm;
+        NSString *intl = [n hasPrefix:@"0"] ? [n substringFromIndex:1] : n;
+        for (NSString *a in @[phone, n, [@"+84" stringByAppendingString:intl], [@"84" stringByAppendingString:intl]]) {
+            nm = ccHistoryName(a);
+            if (nm.length && !ccLooksLikePhone(nm)) return nm;
+        }
+    }
+    NSString *h = ccHistoryName(raw);
+    if (h.length && !ccLooksLikePhone(h)) return h;
+    return phone ? ccFormat(ccNorm(phone)) : nil;
 }
 static id ccCenter(void) {
     dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
