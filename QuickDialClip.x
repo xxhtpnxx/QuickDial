@@ -168,6 +168,7 @@ static void blkSetup(void) {
 }
 
 extern void QDCallCardSetup(void);
+extern void QDLog(NSString *fmt, ...);
 extern BOOL QDCallCardBlockIsland(void);
 
 // Cấm đảo Linh Động (theo NiceCall: hook supportsSystemAperture của các lớp cuộc gọi)
@@ -215,10 +216,12 @@ extern void QDCallCardAddSession(id s);
 %hook SBInCallPresentationSession
 - (id)initWithReference:(id)r sceneIdentityProvider:(id)p presentationBinder:(id)b {
     id x = %orig;
+    QDLog(@"session init %@", NSStringFromClass([x class]));
     QDCallCardAddSession(x);
     return x;
 }
 - (BOOL)_shouldUseTransientOverlayForFullScreenPresentation {
+    QDLog(@"shouldUseTransientOverlay? compact=%d", QDCallCardWantsCompact());
     if (QDCallCardWantsCompact()) return YES;
     return %orig;
 }
@@ -247,7 +250,12 @@ extern void QDCallCardAddSession(id s);
 %ctor {
     blkSetup();
     QDCallCardSetup();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ qdHookIsland(); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        qdHookIsland();
+        QDLog(@"khởi động: session=%d overlayVC=%d overlayWin=%d island-hooks=%@",
+              objc_getClass("SBInCallPresentationSession") != nil, objc_getClass("SBInCallTransientOverlayViewController") != nil,
+              objc_getClass("SBTransientOverlayWindow") != nil, qdIslandOrig.allKeys);
+    });
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onDialRequest,
                                     CFSTR("com.tweak.quickdial/dial-request"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onClipRequest,

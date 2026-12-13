@@ -15,6 +15,22 @@
 #define NOTES_DOMAIN CFSTR("com.tweak.quickdial.notes")
 #define LABEL_DOMAIN CFSTR("com.apple.mobilephone")
 
+#pragma mark - Nhật ký (Filza: /var/mobile/Documents/PhoneMagic-call.log)
+
+void QDLog(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *m = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    static NSDateFormatter *df; if (!df) { df = [NSDateFormatter new]; df.dateFormat = @"HH:mm:ss.SSS"; }
+    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [df stringFromDate:NSDate.date], m];
+    NSString *path = @"/var/mobile/Documents/PhoneMagic-call.log";
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!h) { [line writeToFile:path atomically:NO encoding:NSUTF8StringEncoding error:nil]; return; }
+    if (h.seekToEndOfFile > 200000) { [h truncateFileAtOffset:0]; }
+    [h writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
 #pragma mark - Tiện ích
 
 static BOOL cfgBool(NSString *k, BOOL d) {
@@ -169,7 +185,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic) BOOL forceFull;
 @property (nonatomic) BOOL minimized;                // kéo khung lên/xuống mép -> thu thành nút tròn
 @property (nonatomic, strong) UIButton *bubble;
-@property (nonatomic) BOOL bubbleBottom;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
+@property (nonatomic) BOOL bubbleBottom;
+@property (nonatomic) NSInteger logTicks;                // giữ lâu khung -> mở lại màn hình iOS đầy đủ
 @property (nonatomic, strong) UILabel *padLabel;
 @property (nonatomic, strong) NSDate *connectDate, *recStart;
 @property (nonatomic, strong) NSTimer *tick;
@@ -341,11 +358,12 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (self.preview) { self.preview = NO; self.uid = nil; }
     if (![uid isEqualToString:self.uid]) {
         // Cuộc gọi mới
+        QDLog(@"cuộc gọi mới status=%d out=%d pid=%@ front=%@", status, outgoing, pid, [self frontmostBundle]);
         self.uid = uid;
         self.call = call;
         self.incoming = !outgoing;
         self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO; self.showPad = NO;
-        self.dismissedFull = NO; self.fullSince = nil; self.overlaySince = nil; self.forceFull = NO; self.minimized = NO; self.card.transform = CGAffineTransformIdentity;
+        self.dismissedFull = NO; self.fullSince = nil; self.overlaySince = nil; self.forceFull = NO; self.minimized = NO; self.card.transform = CGAffineTransformIdentity; self.logTicks = 0;
         NSString *fb = [self frontmostBundle];
         self.prevApp = [fb isEqualToString:@"com.apple.InCallService"] ? nil : fb;
         self.connectDate = nil;
@@ -491,11 +509,16 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)tickUpdate {
     QDCallCardRefreshSystemUI();
+    if (self.uid && !self.preview && self.logTicks < 8) {
+        self.logTicks++;
+        QDLog(@"tick: suppress=%d locked=%d showing=%d dismissed=%d conn=%d in=%d front=%@", QDCallCardSuppressSystemUI(), [self isLocked],
+              QDCallCardOverlayShowing(), self.dismissedFull, self.connected, self.incoming, [self frontmostBundle]);
+    }
     // Màn hình gọi iOS (đã trong suốt) vẫn nằm trên cùng -> vuốt lần đầu chỉ để đóng nó. Đóng luôn cho vuốt 1 lần là được.
     if (self.uid && !self.preview && !self.dismissedFull && QDCallCardSuppressSystemUI() && (self.connected || !self.incoming)
         && ![self isLocked] && QDCallCardOverlayShowing()) {
         if (!self.overlaySince) self.overlaySince = [NSDate date];
-        else if (-self.overlaySince.timeIntervalSinceNow >= 0.4) { self.dismissedFull = YES; QDCallCardDismissOverlay(); }
+        else if (-self.overlaySince.timeIntervalSinceNow >= 0.4) { self.dismissedFull = YES; QDLog(@"tick: đóng overlay (connected=%d incoming=%d)", self.connected, self.incoming); QDCallCardDismissOverlay(); }
     }
     if (self.uid && !self.preview) [self maybeDismissFullScreen];
     BOOL hide = [self shouldHideForSystemUI];
@@ -1095,6 +1118,7 @@ static void QDCallCardCatchUp(void) {
 }
 void QDCallCardApplyOverlay(UIViewController *vc) {
     if (!vc) return;
+    if (![qdOverlays containsObject:vc]) QDLog(@"overlay mới: %@ suppress=%d", NSStringFromClass(vc.class), QDCallCardSuppressSystemUI());
     QDCallCardCatchUp();
     if (!qdOverlays) qdOverlays = [NSHashTable weakObjectsHashTable];
     [qdOverlays addObject:vc];
@@ -1135,22 +1159,38 @@ BOOL QDCallCardOverlayShowing(void) {
 void QDCallCardDismissOverlay(void) {
     @try {
         SEL s1 = NSSelectorFromString(@"_performTransientOverlayDismissalTransitionAnimated:shouldInsertIntoSwitcherModel:analyticsSource:completion:");
-        BOOL done = NO;
+        NSUInteger hit = 0;
         for (id ses in qdSessions.allObjects) {
-            if ([ses respondsToSelector:s1]) {
-                ((void (*)(id, SEL, BOOL, BOOL, long, id))objc_msgSend)(ses, s1, YES, NO, 0, nil);
-                done = YES;
-            }
+            BOOL r = [ses respondsToSelector:s1];
+            QDLog(@"dismiss: session %@ responds=%d", NSStringFromClass([ses class]), r);
+            if (r) { ((void (*)(id, SEL, BOOL, BOOL, long, id))objc_msgSend)(ses, s1, YES, NO, 0, nil); hit++; }
         }
-        if (done) return;
-        // Dự phòng: nhờ bộ quản lý overlay đóng
-        id mgr = nil;
-        @try { mgr = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"]; } @catch (NSException *e) {}
-        SEL s2 = NSSelectorFromString(@"dismissTransientOverlayViewController:animated:completion:");
-        if (mgr && [mgr respondsToSelector:s2])
-            for (UIViewController *vc in qdOverlays.allObjects)
-                ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mgr, s2, vc, YES, nil);
-    } @catch (NSException *e) {}
+        QDLog(@"dismiss: sessions=%lu hit=%lu overlays=%lu", (unsigned long)qdSessions.count, (unsigned long)hit, (unsigned long)qdOverlays.count);
+        // Kiểm tra lại sau 0,8 giây, còn thì thử cách khác
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!QDCallCardOverlayShowing()) { QDLog(@"dismiss: OK"); return; }
+            QDLog(@"dismiss: overlay vẫn còn, thử cách 2");
+            for (UIViewController *vc in qdOverlays.allObjects) {
+                if (!vc.isViewLoaded || !vc.view.window) continue;
+                // các phương thức đóng overlay có thể có trên VC / người trình bày
+                NSArray *cands = @[@"_performTransientOverlayDismissalTransitionAnimated:shouldInsertIntoSwitcherModel:analyticsSource:completion:"];
+                id del = nil;
+                @try { del = [vc valueForKey:@"transientOverlayDelegate"]; } @catch (NSException *e) {}
+                QDLog(@"dismiss2: vc=%@ delegate=%@", NSStringFromClass(vc.class), NSStringFromClass([del class]));
+                for (NSString *nm in cands) {
+                    SEL sx = NSSelectorFromString(nm);
+                    if (del && [del respondsToSelector:sx]) { ((void (*)(id, SEL, BOOL, BOOL, long, id))objc_msgSend)(del, sx, YES, NO, 0, nil); QDLog(@"dismiss2: delegate ok"); }
+                }
+                SEL rq = NSSelectorFromString(@"transientOverlayViewControllerRequestsDismissal:");
+                if (del && [del respondsToSelector:rq]) { ((void (*)(id, SEL, id))objc_msgSend)(del, rq, vc); QDLog(@"dismiss2: requestsDismissal ok"); }
+                id mgr = nil;
+                @try { mgr = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"]; } @catch (NSException *e) {}
+                SEL s2 = NSSelectorFromString(@"dismissTransientOverlayViewController:animated:completion:");
+                QDLog(@"dismiss2: mgr=%@ responds=%d", NSStringFromClass([mgr class]), [mgr respondsToSelector:s2]);
+                if (mgr && [mgr respondsToSelector:s2]) ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mgr, s2, vc, YES, nil);
+            }
+        });
+    } @catch (NSException *e) { QDLog(@"dismiss: lỗi %@", e); }
 }
 
 // Cấm đảo Linh Động: khi đang có khung cuộc gọi, không cho cuộc gọi hiện lên Dynamic Island
