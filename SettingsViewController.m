@@ -323,7 +323,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             if (ip.row >= 6 && ip.row <= 11) {
                 NSArray *sl = @[@[@"Vị trí dọc (pt)", @"cardY", @0, @-60, @600], @[@"Vị trí ngang (pt)", @"cardX", @0, @-120, @120],
                                 @[@"Chiều ngang (%)", @"cardWidth", @100, @60, @100], @[@"Cỡ khung (%)", @"cardScale", @100, @70, @130],
-                                @[@"Bo góc khung", @"cardRadius", @26, @0, @36], @[@"Bo góc các ô nút / icon", @"iconRadius", @9, @0, @22]];
+                                @[@"Bo góc khung", @"cardRadius", @26, @0, @100], @[@"Bo góc các ô nút / icon", @"iconRadius", @9, @0, @22]];
                 NSArray *d = sl[ip.row - 6];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
             }

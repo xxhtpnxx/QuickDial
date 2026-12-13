@@ -1143,7 +1143,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         panelH = cy + 12;
     }
     self.panel.hidden = !self.expanded || panelH < 24;
-    self.card.layer.cornerRadius = cfgNum(@"cardRadius", 26, 0, 36);
+    self.card.layer.cornerRadius = MIN(h / 2, cfgNum(@"cardRadius", 26, 0, 100));
     CGFloat rr = MIN(23, cfgNum(@"iconRadius", 9, 0, 22) * 2.5);
     self.leftBtn.layer.cornerRadius = rr;
     self.rightBtn.layer.cornerRadius = rr;
@@ -1151,7 +1151,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGRect df = self.dock.bounds;
     CGFloat panelY = y + h * sc + 8;
     CGFloat dockY = panelY + (self.expanded ? panelH * sc + 8 : 0);
-    self.panel.layer.cornerRadius = MIN(30, cfgNum(@"cardRadius", 26, 0, 36));
+    self.panel.layer.cornerRadius = MIN(MAX(panelH, 2) / 2, cfgNum(@"cardRadius", 26, 0, 100));
     [UIView animateWithDuration:0.18 animations:^{
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
         // Khung riêng cùng chiều ngang + cùng tỉ lệ với khung trên
