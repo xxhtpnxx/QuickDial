@@ -104,6 +104,16 @@ NSArray<NSString *> *QDBGModeNames(void) {
 
 #pragma mark - Nền app
 
+BOOL QDAppBackgroundActive(void) { return [NSUserDefaults.standardUserDefaults integerForKey:@"set.appBgMode"] != QDBGDefault; }
+UIColor *QDAppPanelColor(UIColor *original) { return QDAppBackgroundActive() ? [UIColor colorWithWhite:0 alpha:0.32] : original; }
+void QDAppStyleHeader(UIView *v) {
+    if (![v isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    UITableViewHeaderFooterView *h = (UITableViewHeaderFooterView *)v;
+    UIBackgroundConfiguration *bc = [UIBackgroundConfiguration listPlainHeaderFooterConfiguration];
+    if (QDAppBackgroundActive()) bc.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    h.backgroundConfiguration = bc;
+}
+
 static const void *kBGKey = &kBGKey, *kObsKey = &kObsKey;
 
 static void qdApply(UIViewController *vc) {

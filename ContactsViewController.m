@@ -279,6 +279,7 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
     return [self isSearching] ? nil : self.sectionTitles[s];
 }
 
+- (void)tableView:(UITableView *)tv willDisplayHeaderView:(UIView *)v forSection:(NSInteger)s { QDAppStyleHeader(v); }
 - (NSArray<NSString *> *)sectionIndexTitlesForTableView:(UITableView *)tv {
     return [self isSearching] ? nil : self.sectionTitles;
 }
@@ -287,6 +288,7 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"c"];
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
     QDContact *c = [self contactAt:ip];
+    cell.backgroundColor = QDAppBackgroundActive() ? UIColor.clearColor : UIColor.systemBackgroundColor;
 
     cell.textLabel.text = c.name;
     cell.textLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];

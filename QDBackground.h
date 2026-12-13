@@ -20,3 +20,6 @@ NSArray<NSString *> *QDBGModeNames(void);
 
 // App: gắn nền cho màn hình (tự cập nhật khi đổi cài đặt)
 void QDApplyAppBackground(UIViewController *vc);
+BOOL QDAppBackgroundActive(void);                 // đang dùng nền tuỳ chọn cho app
+UIColor *QDAppPanelColor(UIColor *original);      // nền ô/thanh: mờ trong suốt khi có nền tuỳ chọn
+void QDAppStyleHeader(UIView *headerView);        // tiêu đề nhóm của bảng trong suốt

@@ -561,6 +561,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 @interface RecentsViewController () <UITableViewDataSource, UITableViewDelegate, CNContactPickerDelegate>
 @property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) UIView *statsBar;
 @property (nonatomic, strong) QDNeonSegment *filter;
 @property (nonatomic, strong) NSArray<QDFavSlot *> *slots;
 @property (nonatomic, strong) UILabel *statsLabel;
@@ -609,7 +610,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     [self.searchField addTarget:self action:@selector(searchDone) forControlEvents:UIControlEventEditingDidEndOnExit];
     self.searchField.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchField.borderStyle = UITextBorderStyleNone;
-    self.searchField.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
+    self.searchField.backgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.11 alpha:1]);
     self.searchField.layer.masksToBounds = YES;
     UIImageView *lens = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass"]];
     lens.tintColor = UIColor.secondaryLabelColor;
@@ -699,7 +700,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     self.statsLabel.textAlignment = NSTextAlignmentCenter;
     self.statsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *statsBar = [UIView new];
-    statsBar.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    statsBar.backgroundColor = QDAppPanelColor(UIColor.secondarySystemBackgroundColor);
+    self.statsBar = statsBar;
     statsBar.translatesAutoresizingMaskIntoConstraints = NO;
     [statsBar addSubview:self.statsLabel];
     [self.view addSubview:statsBar];
@@ -768,6 +770,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     if (!n.object || [n.object isEqual:@"set.colorAll"]) [self.filter setColor:QDSettingColorAll() atIndex:0];
     if (!n.object || [n.object isEqual:@"set.colorToday"]) [self syncDateRow];
     if (!n.object || [n.object hasPrefix:@"set.search"]) [self applySearchSize];
+    self.statsBar.backgroundColor = QDAppPanelColor(UIColor.secondarySystemBackgroundColor);
+    self.searchField.backgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.11 alpha:1]);
     self.table.rowHeight = round(QDSettingRecentsFont() * 3.5);
     [self.table reloadData];
 }
@@ -1080,6 +1084,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.dayTitles.count; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.dayCalls[s].count; }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return self.dayTitles[s]; }
+- (void)tableView:(UITableView *)tv willDisplayHeaderView:(UIView *)v forSection:(NSInteger)s { QDAppStyleHeader(v); }
 
 - (QDCall *)callAt:(NSIndexPath *)ip { return self.dayCalls[ip.section][ip.row]; }
 
@@ -1106,6 +1111,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     cell.time.font = [UIFont monospacedDigitSystemFontOfSize:round(fs * 0.82) weight:UIFontWeightRegular];
     cell.detail.font = [UIFont systemFontOfSize:round(fs * 0.76)];
 
+    cell.backgroundColor = QDAppBackgroundActive() ? UIColor.clearColor : UIColor.systemBackgroundColor;   // nền app tuỳ chọn hiện xuyên qua
     cell.dot.backgroundColor = colorForCall(c);
     NSString *title = [self displayNameFor:c];
     if (c.count > 1) title = [title stringByAppendingFormat:@" (%ld)", (long)c.count];
