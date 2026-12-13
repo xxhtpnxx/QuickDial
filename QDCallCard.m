@@ -516,7 +516,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     }
     // Màn hình gọi iOS (đã trong suốt) vẫn nằm trên cùng -> vuốt lần đầu chỉ để đóng nó. Đóng luôn cho vuốt 1 lần là được.
     if (self.uid && !self.preview && !self.dismissedFull && QDCallCardSuppressSystemUI() && (self.connected || !self.incoming)
-        && ![self isLocked] && QDCallCardOverlayShowing()) {
+        && ![self isLocked]) {
         if (!self.overlaySince) self.overlaySince = [NSDate date];
         else if (-self.overlaySince.timeIntervalSinceNow >= 0.4) { self.dismissedFull = YES; QDLog(@"tick: đóng overlay (connected=%d incoming=%d)", self.connected, self.incoming); QDCallCardDismissOverlay(); }
     }
@@ -1168,8 +1168,27 @@ void QDCallCardDismissOverlay(void) {
         QDLog(@"dismiss: sessions=%lu hit=%lu overlays=%lu", (unsigned long)qdSessions.count, (unsigned long)hit, (unsigned long)qdOverlays.count);
         // Kiểm tra lại sau 0,8 giây, còn thì thử cách khác
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (!QDCallCardOverlayShowing()) { QDLog(@"dismiss: OK"); return; }
+            QDLog(@"dismiss: sau 0,8s overlay showing=%d", QDCallCardOverlayShowing());
             QDLog(@"dismiss: overlay vẫn còn, thử cách 2");
+            // Cách NiceCall: bộ quản lý overlay -> _dismissEntity: cho entity màn hình gọi
+            @try {
+                id mg = [UIApplication.sharedApplication valueForKey:@"transientOverlayPresentationManager"];
+                NSMutableArray *ents = [NSMutableArray array];
+                @try { id es = [mg valueForKey:@"_entities"]; if ([es isKindOfClass:NSArray.class]) [ents addObjectsFromArray:es]; } @catch (NSException *x) {}
+                SEL top = NSSelectorFromString(@"_topmostPresentedEntity");
+                if ([mg respondsToSelector:top]) { id t = ((id (*)(id, SEL))objc_msgSend)(mg, top); if (t && ![ents containsObject:t]) [ents addObject:t]; }
+                SEL de = NSSelectorFromString(@"_dismissEntity:animated:completion:");
+                QDLog(@"dismiss3: mgr=%@ entities=%lu canDismiss=%d", NSStringFromClass([mg class]), (unsigned long)ents.count, [mg respondsToSelector:de]);
+                for (id e in ents) {
+                    id evc = nil;
+                    @try { evc = [e valueForKey:@"viewController"]; } @catch (NSException *x) {}
+                    BOOL inCall = NO;
+                    for (Class c = object_getClass(evc); c; c = class_getSuperclass(c)) if (strstr(class_getName(c), "InCall")) { inCall = YES; break; }
+                    QDLog(@"dismiss3: entity %@ vc=%@ inCall=%d", NSStringFromClass([e class]), NSStringFromClass([evc class]), inCall);
+                    if (inCall && [mg respondsToSelector:de]) { ((void (*)(id, SEL, id, BOOL, id))objc_msgSend)(mg, de, e, YES, nil); QDLog(@"dismiss3: đã đóng entity"); }
+                }
+            } @catch (NSException *x) { QDLog(@"dismiss3: lỗi %@", x); }
+            if (!QDCallCardOverlayShowing()) return;
             for (UIViewController *vc in qdOverlays.allObjects) {
                 if (!vc.isViewLoaded || !vc.view.window) continue;
                 // các phương thức đóng overlay có thể có trên VC / người trình bày
