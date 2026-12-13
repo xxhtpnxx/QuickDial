@@ -254,11 +254,46 @@ extern void QDCallCardAddSession(id s);
 - (void)viewDidLayoutSubviews { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
 %end
 
+
+// Như NiceCall: không để thẻ "Điện thoại" (InCallService) chen vào đa nhiệm khi đang dùng khung thu gọn
+static BOOL qdIsInCallLayout(id layout) {
+    if (!layout) return NO;
+    SEL c = NSSelectorFromString(@"containsItemWithBundleIdentifier:");
+    if ([layout respondsToSelector:c]) return ((BOOL (*)(id, SEL, id))objc_msgSend)(layout, c, @"com.apple.InCallService");
+    return [[layout description] containsString:@"com.apple.InCallService"];
+}
+static IMP qdOrigAdd1, qdOrigAdd2;
+static void qdAdd1(id self, SEL _cmd, id layout) {
+    if (QDCallCardSuppressSystemUI() && qdIsInCallLayout(layout)) { QDLog(@"switcher: chặn thẻ InCallService (addToFront:)"); return; }
+    ((void (*)(id, SEL, id))qdOrigAdd1)(self, _cmd, layout);
+}
+static void qdAdd2(id self, SEL _cmd, id layout, long long role) {
+    if (QDCallCardSuppressSystemUI() && qdIsInCallLayout(layout)) { QDLog(@"switcher: chặn thẻ InCallService (addToFront:role:)"); return; }
+    ((void (*)(id, SEL, id, long long))qdOrigAdd2)(self, _cmd, layout, role);
+}
+static void qdHookSwitcher(void) {
+    Class m = objc_getClass("SBAppSwitcherModel");
+    if (!m) { QDLog(@"switcher: không có SBAppSwitcherModel"); return; }
+    Method a1 = class_getInstanceMethod(m, NSSelectorFromString(@"addToFront:"));
+    Method a2 = class_getInstanceMethod(m, NSSelectorFromString(@"addToFront:role:"));
+    if (a1) qdOrigAdd1 = method_setImplementation(a1, (IMP)qdAdd1);
+    if (a2) qdOrigAdd2 = method_setImplementation(a2, (IMP)qdAdd2);
+    NSMutableArray *names = [NSMutableArray array];
+    unsigned int n = 0; Method *ms = class_copyMethodList(m, &n);
+    for (unsigned int i = 0; i < n; i++) {
+        NSString *nm = NSStringFromSelector(method_getName(ms[i]));
+        if ([nm.lowercaseString containsString:@"add"] || [nm.lowercaseString containsString:@"remove"]) [names addObject:nm];
+    }
+    free(ms);
+    QDLog(@"switcher: hook addToFront:=%d addToFront:role:=%d; methods=%@", a1 != NULL, a2 != NULL, [names componentsJoinedByString:@" | "]);
+}
+
 %ctor {
     blkSetup();
     QDCallCardSetup();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         qdHookIsland();
+        qdHookSwitcher();
         QDLog(@"khởi động: session=%d overlayVC=%d overlayWin=%d island-hooks=%@",
               objc_getClass("SBInCallPresentationSession") != nil, objc_getClass("SBInCallTransientOverlayViewController") != nil,
               objc_getClass("SBTransientOverlayWindow") != nil, qdIslandOrig.allKeys);
