@@ -957,9 +957,15 @@ void QDCallCardApplyOverlay(UIViewController *vc) {
     if (!vc.isViewLoaded) return;
     vc.view.alpha = h ? 0 : 1;
     vc.view.userInteractionEnabled = !h;
-    UIWindow *w = vc.view.window;
-    if (w && w != QDCallCard.shared.window) w.userInteractionEnabled = !h;   // chạm xuyên xuống màn hình bên dưới
+
 }
 void QDCallCardRefreshSystemUI(void) {
     for (UIViewController *vc in qdOverlays.allObjects) QDCallCardApplyOverlay(vc);
+}
+
+// Cửa sổ chứa màn hình gọi iOS có đang bị ẩn không (để chạm xuyên qua, kiểu NiceCall)
+BOOL QDCallCardWindowIsHiddenOverlay(UIWindow *w) {
+    if (!w || !QDCallCardSuppressSystemUI()) return NO;
+    for (UIViewController *vc in qdOverlays.allObjects) if (vc.isViewLoaded && vc.view.window == w) return YES;
+    return NO;
 }

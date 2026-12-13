@@ -171,6 +171,23 @@ extern void QDCallCardSetup(void);
 extern void QDCallCardApplyOverlay(UIViewController *vc);
 
 // Màn hình cuộc gọi đầy đủ của iOS (khoá máy / cuộc gọi đến) -> ẩn, chỉ còn khung Phone Magic
+extern BOOL QDCallCardWindowIsHiddenOverlay(UIWindow *w);
+extern BOOL QDCallCardSuppressSystemUI(void);
+
+// Cửa sổ overlay đang chứa màn hình gọi đã ẩn -> trả chạm xuống app/màn hình chính bên dưới
+%hook SBTransientOverlayWindow
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    if (QDCallCardWindowIsHiddenOverlay((UIWindow *)self)) return nil;
+    return %orig;
+}
+%end
+
+// Nền mờ phía sau màn hình gọi
+%hook _SBInCallProxySceneBackgroundView
+- (void)layoutSubviews { %orig; ((UIView *)self).alpha = QDCallCardSuppressSystemUI() ? 0 : 1; }
+- (void)didMoveToWindow { %orig; ((UIView *)self).alpha = QDCallCardSuppressSystemUI() ? 0 : 1; }
+%end
+
 %hook SBInCallTransientOverlayViewController
 - (void)viewWillAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
 - (void)viewDidAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
