@@ -138,6 +138,43 @@ static NSString *ccHistory(NSString *n) {
     return out;
 }
 
+
+// Tên cho cuộc gọi qua app (Zalo…): bỏ qua chuỗi ID kiểu "ZIDFNLmXW5t3..."
+static BOOL ccLooksLikeID(NSString *x) {
+    if (![x isKindOfClass:NSString.class] || !x.length) return YES;
+    if ([x hasPrefix:@"ZID"]) return YES;
+    if ([x rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet].location == NSNotFound && x.length >= 14) {
+        NSCharacterSet *notAlnum = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
+        NSString *t = [x stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"=_-"]];
+        if ([t rangeOfCharacterFromSet:notAlnum].location == NSNotFound) return YES;
+    }
+    return NO;
+}
+static NSString *ccHistoryName(NSString *addr) {
+    if (!addr.length) return nil;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2("/var/mobile/Library/CallHistoryDB/CallHistory.storedata", &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { if (db) sqlite3_close(db); return nil; }
+    NSString *out = nil;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT ZNAME FROM ZCALLRECORD WHERE ZADDRESS = ?1 AND ZNAME IS NOT NULL AND ZNAME != '' ORDER BY ZDATE DESC LIMIT 1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, addr.UTF8String, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *t = sqlite3_column_text(st, 0);
+            if (t) out = [NSString stringWithUTF8String:(const char *)t];
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(db);
+    return ccLooksLikeID(out) ? nil : out;
+}
+static NSString *ccVoipName(id call, NSString *raw) {
+    for (NSString *k in @[@"callerNameFromNetwork", @"localizedCallerName", @"name", @"displayName"]) {
+        NSString *v = nil;
+        @try { v = [call valueForKey:k]; } @catch (NSException *e) {}
+        if ([v isKindOfClass:NSString.class] && v.length && ![v isEqualToString:raw] && !ccLooksLikeID(v)) return v;
+    }
+    return ccHistoryName(raw);
+}
 static id ccCenter(void) {
     dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
     Class cc = objc_getClass("TUCallCenter");
@@ -373,9 +410,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         self.name = nil; self.history = nil;
         if (voip) {
             // Cuộc gọi qua app (Zalo, Messenger…): tên hiển thị từ CallKit, ID không phải số điện thoại
-            NSString *dn = ccKV(call, @"displayName");
+            NSString *dn = ccVoipName(call, [raw isKindOfClass:NSString.class] ? raw : nil);
             NSString *app = ccKV(ccKV(call, @"provider"), @"localizedName");
-            if (![dn isKindOfClass:NSString.class] || !dn.length) dn = nil;
             if (![app isKindOfClass:NSString.class] || !app.length) app = @"Ứng dụng";
             self.name = dn ? [NSString stringWithFormat:@"%@ · %@", dn, app] : app;
             if (self.number.length < 8 || self.number.length > 12) self.number = @"";
@@ -397,6 +433,11 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         [self hideSheet];
     }
     self.call = call;
+    if (voip && ![self.name containsString:@" · "]) {   // app cập nhật tên muộn -> thử lấy lại
+        NSString *rh = ccKV(ccKV(call, @"handle"), @"value");
+        NSString *dn = ccVoipName(call, [rh isKindOfClass:NSString.class] ? rh : nil);
+        if (dn) self.name = [NSString stringWithFormat:@"%@ · %@", dn, self.name ?: @"Ứng dụng"];
+    }
     if (status == 1 && !self.connected) {
         self.connected = YES; self.everConnected = YES;
         self.connectDate = [NSDate date];
