@@ -53,7 +53,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
         case QDSecChips: return 6;
-        case QDSecLayout: return 4;
+        case QDSecLayout: return 7;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
@@ -273,7 +273,13 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             if (ip.row == 0) return [self sliderCell:@"Bo tròn ô \"Hôm nay\"" key:@"set.summaryRadius" value:QDSettingSummaryRadius() min:0 max:12];
             if (ip.row == 1) return [self sliderCell:@"10 số yêu thích ↕" key:@"set.offFavs" value:QDSettingOffsetFavs() min:-60 max:60];
             if (ip.row == 2) return [self sliderCell:@"Ô \"Hôm nay\" ↕" key:@"set.offSummary" value:QDSettingOffsetSummary() min:-60 max:60];
-            return [self sliderCell:@"Số gần đây ↕" key:@"set.offRecents" value:QDSettingOffsetRecents() min:-60 max:60];
+            if (ip.row == 3) return [self sliderCell:@"Số gần đây ↕" key:@"set.offRecents" value:QDSettingOffsetRecents() min:-60 max:60];
+            {
+                NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+                if (ip.row == 4) return [self sliderCell:@"Thanh dưới: cỡ vòng icon" key:@"set.tabIcon" value:([ud objectForKey:@"set.tabIcon"] ? [ud doubleForKey:@"set.tabIcon"] : 30) min:22 max:44];
+                if (ip.row == 5) return [self sliderCell:@"Thanh dưới: cỡ ký hiệu" key:@"set.tabGlyph" value:([ud objectForKey:@"set.tabGlyph"] ? [ud doubleForKey:@"set.tabGlyph"] : 13) min:8 max:22];
+                return [self sliderCell:@"Thanh dưới: cỡ chữ (0 = ẩn)" key:@"set.tabFont" value:([ud objectForKey:@"set.tabFont"] ? [ud doubleForKey:@"set.tabFont"] : 10) min:0 max:14];
+            }
         case QDSecHistory: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -930,7 +936,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
             @[@"Chặn cuộc gọi", @"hand.raised.fill", @0xFF3B30, NSNull.null],
             @[@"Bàn phím & bộ phím", @"circle.grid.3x3.fill", @0xAF52DE, keys],
             @[@"Số gần đây & tìm kiếm", @"clock.fill", @0xFF9500, rec],
-            @[@"Bố cục trên bàn phím", @"rectangle.3.group.fill", @0x007AFF, [NSIndexSet indexSetWithIndex:QDSecLayout]],
+            @[@"Bố cục & thanh tab dưới", @"rectangle.3.group.fill", @0x007AFF, [NSIndexSet indexSetWithIndex:QDSecLayout]],
             @[@"Lịch sử & dung lượng", @"internaldrive.fill", @0x5AC8FA, hist],
             @[@"Sao lưu & dữ liệu", @"externaldrive.fill.badge.timemachine", @0x64D2FF, bak],
             @[@"Nền ứng dụng", @"paintpalette.fill", @0xFF2D55, @"bg"],

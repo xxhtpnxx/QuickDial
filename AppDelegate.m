@@ -7,9 +7,10 @@
 
 // Biểu tượng tab: ký hiệu nằm trong vòng tròn cùng cỡ.
 // Chưa chọn: vòng viền + ký hiệu. Đang chọn: vòng tô kín, ký hiệu khoét rỗng.
+static CGFloat QDTabNum(NSString *k, CGFloat def) { id v = [NSUserDefaults.standardUserDefaults objectForKey:k]; return v ? [v doubleValue] : def; }
 static UIImage *QDTabIcon(NSString *symbol, BOOL selected) {
-    CGFloat size = 30;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
+    CGFloat size = QDTabNum(@"set.tabIcon", 30);          // cỡ vòng tròn icon thanh dưới
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:QDTabNum(@"set.tabGlyph", 13) weight:UIImageSymbolWeightSemibold];
     UIImage *glyph = [[UIImage systemImageNamed:symbol withConfiguration:cfg] imageWithTintColor:UIColor.blackColor renderingMode:UIImageRenderingModeAlwaysOriginal];
     UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size) format:fmt];
@@ -33,7 +34,16 @@ static UIImage *QDTabIcon(NSString *symbol, BOOL selected) {
 }
 
 static void QDStyleTab(UIViewController *vc, NSString *title, NSString *symbol) {
-    vc.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:QDTabIcon(symbol, NO) selectedImage:QDTabIcon(symbol, YES)];
+    CGFloat fs = QDTabNum(@"set.tabFont", 10);           // 0 = ẩn chữ
+    vc.tabBarItem = [[UITabBarItem alloc] initWithTitle:fs > 0 ? title : nil image:QDTabIcon(symbol, NO) selectedImage:QDTabIcon(symbol, YES)];
+    if (fs > 0) {
+        [vc.tabBarItem setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:fs weight:UIFontWeightMedium]} forState:UIControlStateNormal];
+        [vc.tabBarItem setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:fs weight:UIFontWeightSemibold]} forState:UIControlStateSelected];
+    } else vc.tabBarItem.imageInsets = UIEdgeInsetsMake(6, 0, -6, 0);
+}
+static void QDStyleAllTabs(UITabBarController *tabs) {
+    NSArray *t = @[@"Cài đặt", @"Danh bạ", @"Bàn phím", @"Gần đây"], *sy = @[@"gearshape.fill", @"person.fill", @"circle.grid.3x3.fill", @"clock.fill"];
+    for (NSUInteger i = 0; i < tabs.viewControllers.count && i < 4; i++) QDStyleTab(tabs.viewControllers[i], t[i], sy[i]);
 }
 
 static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info);
@@ -59,6 +69,10 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     QDStyleTab(recents, @"Gần đây", @"clock.fill");
     tabs.viewControllers = @[settings, contacts, dial, recents];
     tabs.selectedViewController = dial;
+    __weak UITabBarController *wt = tabs;
+    [NSNotificationCenter.defaultCenter addObserverForName:@"QDSettingsChanged" object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        if (!n.object || [n.object hasPrefix:@"set.tab"]) QDStyleAllTabs(wt);   // đổi cỡ icon / chữ thanh dưới ngay
+    }];
     [self applyStartTab:tabs];
     tabs.tabBar.tintColor = UIColor.systemGreenColor;
     tabs.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
