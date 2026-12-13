@@ -1,5 +1,6 @@
 // Tab Danh bạ: tìm kiếm, nhóm A–Z, bấm để gọi.
 
+#import "QDBackground.h"
 #import "ContactsViewController.h"
 #import "DialViewController.h"
 #import "PhoneUtils.h"
@@ -76,6 +77,7 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     self.store = [CNContactStore new];
     self.avatarCache = [NSCache new];
     self.navigationController.navigationBar.prefersLargeTitles = YES;

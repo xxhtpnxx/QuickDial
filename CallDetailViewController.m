@@ -1,5 +1,6 @@
 // Màn hình ⓘ: thông tin số, Zalo, sao chép, nhãn, lịch sử gọi với số này.
 
+#import "QDBackground.h"
 #import "CallDetailViewController.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
@@ -71,6 +72,7 @@ static const NSInteger kSecInfo = 1;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     self.title = @"Thông tin";
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 

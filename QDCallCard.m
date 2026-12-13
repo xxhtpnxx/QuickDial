@@ -3,6 +3,7 @@
 // Rung khi bắt máy / cúp máy. Bảng nhanh sau cuộc gọi với số lạ.
 // Cài đặt: domain com.tweak.quickdial.call (app Phone Magic → Cài đặt → Khung cuộc gọi).
 
+#import "QDBackground.h"
 #import <UIKit/UIKit.h>
 #import <Contacts/Contacts.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -271,7 +272,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
 @property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel, *footLabel;
 @property (nonatomic, strong) UIView *footSep;
-@property (nonatomic, strong) UIView *panel;              // khung riêng chứa 8 icon (vuốt xuống / chạm)
+@property (nonatomic, strong) UIView *panel;
+@property (nonatomic, strong) QDBGView *cardBGV, *panelBGV;              // khung riêng chứa 8 icon (vuốt xuống / chạm)
 @property (nonatomic, strong) UIImageView *avatarView;
 @property (nonatomic, strong) UILabel *avatarInit, *infoTop, *warnLabel, *toastLabel;
 @property (nonatomic, strong) UIImage *avatarImg;
@@ -814,19 +816,58 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (t == 3) return UIScreen.mainScreen.traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
     return NO;
 }
+- (QDBGView *)applyBG:(NSString *)tg host:(UIView *)host view:(QDBGView *)v themeBG:(UIColor *)themeBG {
+    if (!host) return v;
+    NSString *k = [tg stringByAppendingString:@"BgMode"];
+    id mv = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, CALL_DOMAIN));
+    NSString *src = tg;
+    NSInteger mode;
+    if ([tg isEqualToString:@"panel"] && (!mv || [mv integerValue] == 6)) {   // khung mở thêm: mặc định giống khung thu nhỏ
+        src = @"card";
+        mv = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("cardBgMode"), CALL_DOMAIN));
+    }
+    NSString *c1k = [src isEqualToString:@"card"] ? @"cardBg" : @"panelBg1";
+    id h1 = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)c1k, CALL_DOMAIN));
+    id h2 = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)[src stringByAppendingString:@"Bg2"], CALL_DOMAIN));
+    mode = mv ? [mv integerValue] : ([h1 isKindOfClass:NSString.class] ? QDBGSolid : QDBGDefault);   // bản cũ chỉ có 1 màu
+    if (mode <= QDBGDefault || mode > QDBGGlow) {
+        v.hidden = YES;
+        host.backgroundColor = themeBG;
+        return v;
+    }
+    if (!v) { v = [[QDBGView alloc] initWithFrame:host.bounds]; v.layer.cornerCurve = kCACornerCurveContinuous; [host insertSubview:v atIndex:0]; }
+    v.hidden = NO;
+    host.backgroundColor = UIColor.clearColor;
+    v.mode = mode;
+    v.color1 = QDColorFromHex(h1, nil);
+    v.color2 = QDColorFromHex(h2, nil);
+    v.opacity = cfgNum([src stringByAppendingString:@"BgAlpha"], 97, 30, 100) / 100.0;
+    v.dim = cfgNum([src stringByAppendingString:@"BgDim"], 40, 0, 90) / 100.0;
+    if (mode == QDBGImage) {
+        NSString *path = QDBGImagePath(src);
+        NSDate *md = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileModificationDate];
+        static NSMutableDictionary *cache; if (!cache) cache = [NSMutableDictionary dictionary];
+        NSArray *c = cache[path];
+        if (!c || ![c[0] isEqual:md ?: NSNull.null]) {
+            UIImage *im = [UIImage imageWithContentsOfFile:path];
+            c = @[md ?: NSNull.null, im ?: NSNull.null];
+            cache[path] = c;
+        }
+        v.image = c[1] == NSNull.null ? nil : c[1];
+    } else v.image = nil;
+    [v refresh];
+    return v;
+}
+
 - (void)applyTheme {
     NSInteger t = (NSInteger)cfgNum(@"cardTheme", 0, 0, 3);
     BOOL L = [self lightMode];
     self.window.overrideUserInterfaceStyle = L ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     UIColor *bg = L ? [UIColor colorWithWhite:0.98 alpha:0.97]
                 : ((t == 2 || t == 3) ? [UIColor colorWithWhite:0.05 alpha:0.97] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:0.97]);
-    id hx = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("cardBg"), CALL_DOMAIN));   // màu nền tự chọn (#RRGGBB)
-    if ([hx isKindOfClass:NSString.class] && [hx length] == 7) {
-        unsigned v = 0; [[NSScanner scannerWithString:[hx substringFromIndex:1]] scanHexInt:&v];
-        bg = [UIColor colorWithRed:((v >> 16) & 255) / 255.0 green:((v >> 8) & 255) / 255.0 blue:(v & 255) / 255.0 alpha:cfgNum(@"cardBgAlpha", 97, 30, 100) / 100.0];
-    }
-    self.card.backgroundColor = bg;
-    self.panel.backgroundColor = bg;
+    // Nền tuỳ chọn riêng cho khung thu nhỏ (card) và khung mở thêm (panel)
+    self.cardBGV = [self applyBG:@"card" host:self.card view:self.cardBGV themeBG:bg];
+    self.panelBGV = [self applyBG:@"panel" host:self.panel view:self.panelBGV themeBG:bg];
     self.card.layer.shadowOpacity = L ? 0.25 : 0.45;
     UIColor *fg = L ? UIColor.blackColor : UIColor.whiteColor;
     self.nameLabel.textColor = fg;
@@ -1193,6 +1234,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGFloat panelY = y + h * sc + 8;
     CGFloat dockY = panelY + (self.expanded ? panelH * sc + 8 : 0);
     self.panel.layer.cornerRadius = MIN(MAX(panelH, 2) / 2, cfgNum(@"panelRadius", cfgNum(@"cardRadius", 26, 0, 100), 0, 100));
+    self.cardBGV.layer.cornerRadius = self.card.layer.cornerRadius;
+    self.panelBGV.layer.cornerRadius = self.panel.layer.cornerRadius;
     [UIView animateWithDuration:0.18 animations:^{
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
         // Khung riêng cùng chiều ngang + cùng tỉ lệ với khung trên

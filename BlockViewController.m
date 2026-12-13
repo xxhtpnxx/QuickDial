@@ -1,5 +1,6 @@
 // Trang "Chặn cuộc gọi": bật/tắt, các tuỳ chọn, danh sách đầu số + gợi ý đầu số rác.
 // Lưu vào domain com.tweak.quickdial.block; QuickDialClip (SpringBoard) đọc và tự ngắt cuộc gọi.
+#import "QDBackground.h"
 #import "QDBlock.h"
 #import "PhoneUtils.h"
 
@@ -30,6 +31,7 @@ typedef NS_ENUM(NSInteger, QDBSec) { QDBSecMain, QDBSecList, QDBSecIntl, QDBSecL
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     self.title = @"Chặn cuộc gọi";
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     // Đầu số quốc tế hay "nháy máy" câu cước (theo cảnh báo của VNPT, MobiFone, Cục Viễn thông)

@@ -1,5 +1,6 @@
 // Tab Gần đây: 10 số tự chọn (2 hàng × 5), bộ lọc, danh sách cuộc gọi, thống kê tháng.
 
+#import "QDBackground.h"
 #import "RecentsViewController.h"
 #import "QDStore.h"
 #import "QDRecordings.h"
@@ -589,6 +590,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     __weak typeof(self) wrec = self;
     [NSNotificationCenter.defaultCenter addObserverForName:QDRecordingsChangedNotification object:nil queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(NSNotification *n) { [wrec recRefreshVisible]; }];

@@ -1,5 +1,6 @@
 // Tab Cài đặt: bộ phím, âm/rung, cỡ phím, cỡ chữ.
 
+#import "QDBackground.h"
 #import "SettingsViewController.h"
 #import "QDSettings.h"
 #import "QDBackup.h"
@@ -13,6 +14,10 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 @interface SettingsViewController () <UIDocumentPickerDelegate, UIColorPickerViewControllerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
 @property (nonatomic, strong) QDStorageInfo *storage;
+@end
+
+@interface QDBGSettingsVC : UITableViewController
+@property (nonatomic, copy) NSString *target;
 @end
 
 @implementation SettingsViewController
@@ -30,6 +35,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     if (self.onlySections) self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     else self.navigationController.navigationBar.prefersLargeTitles = YES;
 }
@@ -538,11 +544,10 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
-    } else if (ip.section == QDSecCall && ip.row == 32) {
-        [self pickCardColor];
-    } else if (ip.section == QDSecCall && ip.row == 34) {
-        qdCallSet(@"cardBg", nil, YES);
-        [tv reloadData];
+    } else if (ip.section == QDSecCall && (ip.row == 32 || ip.row == 34)) {
+        QDBGSettingsVC *b = [[QDBGSettingsVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        b.target = ip.row == 32 ? @"card" : @"panel";
+        [self.navigationController pushViewController:b animated:YES];
     } else if (ip.section == QDSecCall && ip.row == 16) {
         CFPreferencesSetAppValue(CFSTR("cardX"), (__bridge CFNumberRef)@0, CFSTR("com.tweak.quickdial.call"));
         CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
@@ -695,15 +700,11 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
         case 29: return [self callToggle:@"Ảnh đại diện" sub:@"Ảnh danh bạ, không có thì chữ cái đầu" key:@"avatar" def:YES];
         case 30: return [self callToggle:@"Cảnh báo số rác" sub:@"Trùng đầu số chặn: viền đỏ · số quốc tế: nhắc cam" key:@"spamWarn" def:YES];
         case 31: return [self callToggle:@"Thời lượng có màu" sub:@"< 1 phút xanh · > 5 phút cam · > 15 phút đỏ" key:@"durColor" def:YES];
-        case 32: {
+        case 32: case 34: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-            cell.textLabel.text = @"Màu nền khung (bảng màu)";
-            NSString *hx = (NSString *)qdCallVal(@"cardBg");
-            cell.detailTextLabel.text = [hx isKindOfClass:NSString.class] ? hx : @"Theo giao diện";
-            UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
-            sw.layer.cornerRadius = 13; sw.layer.borderWidth = 1; sw.layer.borderColor = UIColor.separatorColor.CGColor;
-            sw.backgroundColor = [hx isKindOfClass:NSString.class] ? [self colorFromHex:hx] : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1];
-            cell.accessoryView = sw;
+            cell.textLabel.text = row == 32 ? @"Nền khung thu nhỏ" : @"Nền khung mở thêm";
+            cell.detailTextLabel.text = @"Màu · chuyển màu · ảnh";
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
         }
         case 33: return [self callSlider:@"Độ đậm màu nền (%)" key:@"cardBgAlpha" def:97 min:30 max:100];
@@ -712,12 +713,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
         case 37: return [self callToggle:@"Khung (viền) quanh icon" sub:@"Tắt để chỉ còn icon + chữ màu" key:@"iconBorder" def:YES];
         case 38: return [self callMenu:@"Số dòng icon" key:@"iconRows" options:@[@"2 dòng", @"1 dòng"] def:0];
         case 39: return [self callSlider:@"Chiều ngang khung mở thêm (%)" key:@"panelWidth" def:(qdCallVal(@"cardWidth") ? qdCallVal(@"cardWidth").doubleValue : 100) min:40 max:100];
-        default: {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            cell.textLabel.text = @"Dùng lại màu nền mặc định";
-            cell.textLabel.textColor = UIColor.systemRedColor;
-            return cell;
-        }
+        default: return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     }
 }
 - (UIColor *)colorFromHex:(NSString *)hx {
@@ -937,6 +933,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
             @[@"Bố cục trên bàn phím", @"rectangle.3.group.fill", @0x007AFF, [NSIndexSet indexSetWithIndex:QDSecLayout]],
             @[@"Lịch sử & dung lượng", @"internaldrive.fill", @0x5AC8FA, hist],
             @[@"Sao lưu & dữ liệu", @"externaldrive.fill.badge.timemachine", @0x64D2FF, bak],
+            @[@"Nền ứng dụng", @"paintpalette.fill", @0xFF2D55, @"bg"],
         ];
     }
     return self;
@@ -946,6 +943,7 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.tableView.tableHeaderView = [self banner];
 }
@@ -1045,7 +1043,11 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
     if (ip.section != 1) return;
     NSArray *it = _items[ip.row];
     UIViewController *vc;
-    if (it[3] == NSNull.null) vc = [BlockViewController new];
+    if ([it[3] isEqual:@"bg"]) {
+        QDBGSettingsVC *b = [[QDBGSettingsVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+        b.target = @"app";
+        vc = b;
+    } else if (it[3] == NSNull.null) vc = [BlockViewController new];
     else {
         SettingsViewController *s = [SettingsViewController new];
         s.onlySections = it[3];
@@ -1054,4 +1056,196 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
     }
     [self.navigationController pushViewController:vc animated:YES];
 }
+@end
+
+#pragma mark - Cài đặt nền (app / khung thu nhỏ / khung mở thêm)
+
+@interface QDBGSettingsVC () <UIColorPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property (nonatomic, copy) NSString *editingKey;
+@property (nonatomic, strong) QDBGView *preview;
+@end
+
+@implementation QDBGSettingsVC
+- (BOOL)isApp { return [self.target isEqualToString:@"app"]; }
+- (NSString *)k:(NSString *)name {
+    if ([self isApp]) return [@"set.appBg" stringByAppendingString:name];          // set.appBgMode / 1 / 2 / Dim
+    if ([self.target isEqualToString:@"card"] && [name isEqualToString:@"1"]) return @"cardBg";   // tương thích bản cũ
+    return [NSString stringWithFormat:@"%@Bg%@", self.target, name];
+}
+- (id)get:(NSString *)name {
+    NSString *key = [self k:name];
+    if ([self isApp]) return [NSUserDefaults.standardUserDefaults objectForKey:key];
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+    return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR("com.tweak.quickdial.call")));
+}
+- (void)set:(NSString *)name value:(id)v {
+    NSString *key = [self k:name];
+    if ([self isApp]) {
+        if (v) [NSUserDefaults.standardUserDefaults setObject:v forKey:key]; else [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
+        [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
+    } else {
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)v, CFSTR("com.tweak.quickdial.call"));
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+    }
+    [self updatePreview];
+    [self.tableView reloadData];
+}
+- (NSArray *)modeNames {
+    NSMutableArray *a = [QDBGModeNames() mutableCopy];
+    if ([self.target isEqualToString:@"panel"]) [a addObject:@"Giống khung thu nhỏ"];
+    if (![self isApp]) a[0] = @"Theo giao diện";
+    return a;
+}
+- (NSInteger)mode {
+    id v = [self get:@"Mode"];
+    if (!v) {
+        if ([self.target isEqualToString:@"panel"]) return 6;
+        if ([self.target isEqualToString:@"card"] && [[self get:@"1"] isKindOfClass:NSString.class]) return 1;
+        return 0;
+    }
+    return [v integerValue];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = [self isApp] ? @"Nền ứng dụng" : ([self.target isEqualToString:@"card"] ? @"Nền khung thu nhỏ" : @"Nền khung mở thêm");
+    UIView *hd = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 150)];
+    QDBGView *pv = [[QDBGView alloc] initWithFrame:CGRectMake(16, 12, self.view.bounds.size.width - 32, 126)];
+    pv.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    pv.layer.cornerRadius = 20; pv.layer.borderWidth = 1; pv.layer.borderColor = UIColor.separatorColor.CGColor;
+    UILabel *l = [[UILabel alloc] initWithFrame:pv.bounds];
+    l.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    l.text = @"Xem trước"; l.textAlignment = NSTextAlignmentCenter; l.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    l.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [hd addSubview:pv]; [hd addSubview:l]; l.frame = pv.frame;
+    self.preview = pv;
+    self.tableView.tableHeaderView = hd;
+    [self updatePreview];
+    QDApplyAppBackground(self);
+}
+- (void)updatePreview {
+    NSInteger m = [self mode];
+    NSString *save = self.target;
+    if (m == 6) self.target = @"card", m = [self mode];
+    QDBGView *pv = self.preview;
+    pv.mode = m == 0 ? QDBGSolid : m;
+    pv.color1 = m == 0 ? ([self isApp] ? UIColor.blackColor : [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:1]) : QDColorFromHex([self get:@"1"], nil);
+    pv.color2 = QDColorFromHex([self get:@"2"], nil);
+    id d = [self get:@"Dim"];
+    pv.dim = d ? [d doubleValue] / 100.0 : ([self isApp] ? 0.45 : 0.4);
+    id a = [self isApp] ? nil : [self get:@"Alpha"];
+    pv.opacity = a ? [a doubleValue] / 100.0 : 1;
+    pv.image = m == QDBGImage ? [UIImage imageWithContentsOfFile:QDBGImagePath(self.target)] : nil;
+    self.target = save;
+    [pv refresh];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 1; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return [self isApp] ? 6 : 7; }
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
+    return @"Màu 1, Màu 2 dùng cho Một màu / Chuyển màu / Quầng sáng (2 đốm). Ảnh nền: chọn từ Thư viện ảnh, chỉnh Độ tối để chữ dễ đọc.";
+}
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    NSInteger m = [self mode];
+    switch (ip.row) {
+        case 0: {
+            cell.textLabel.text = @"Kiểu nền";
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            NSArray *names = [self modeNames];
+            NSMutableArray *items = [NSMutableArray array];
+            for (NSInteger k = 0; k < (NSInteger)names.count; k++) {
+                UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) { [self set:@"Mode" value:@(k)]; }];
+                a.state = k == m ? UIMenuElementStateOn : UIMenuElementStateOff;
+                [items addObject:a];
+            }
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+            [b setTitle:[names[MIN(m, (NSInteger)names.count - 1)] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+            b.tintColor = UIColor.systemGreenColor;
+            b.menu = [UIMenu menuWithTitle:@"Kiểu nền" children:items];
+            b.showsMenuAsPrimaryAction = YES;
+            [b sizeToFit];
+            cell.accessoryView = b;
+            break;
+        }
+        case 1: case 2: {
+            NSString *n = ip.row == 1 ? @"1" : @"2";
+            cell.textLabel.text = ip.row == 1 ? @"Màu 1" : @"Màu 2";
+            NSString *hx = [self get:n];
+            cell.detailTextLabel.text = [hx isKindOfClass:NSString.class] ? hx : @"Mặc định";
+            UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
+            sw.layer.cornerRadius = 13; sw.layer.borderWidth = 1; sw.layer.borderColor = UIColor.separatorColor.CGColor;
+            sw.backgroundColor = QDColorFromHex(hx, ip.row == 1 ? [UIColor colorWithRed:0.16 green:0.08 blue:0.27 alpha:1] : [UIColor colorWithRed:0.04 green:0.23 blue:0.23 alpha:1]);
+            cell.accessoryView = sw;
+            break;
+        }
+        case 3:
+            cell.textLabel.text = @"Chọn ảnh nền từ Thư viện";
+            cell.textLabel.textColor = UIColor.systemBlueColor;
+            cell.detailTextLabel.text = [NSFileManager.defaultManager fileExistsAtPath:QDBGImagePath(self.target)] ? @"Đã có ảnh" : nil;
+            break;
+        case 4: case 5: {
+            BOOL dimRow = ip.row == 4;
+            if (!dimRow && [self isApp]) {
+                cell.textLabel.text = @"Dùng lại nền mặc định";
+                cell.textLabel.textColor = UIColor.systemRedColor;
+                break;
+            }
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = dimRow ? @"Độ tối ảnh" : @"Độ đậm nền";
+            UISlider *sl = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 170, 30)];
+            sl.minimumValue = dimRow ? 0 : 30; sl.maximumValue = dimRow ? 90 : 100;
+            id v = [self get:dimRow ? @"Dim" : @"Alpha"];
+            sl.value = v ? [v floatValue] : (dimRow ? ([self isApp] ? 45 : 40) : 97);
+            sl.minimumTrackTintColor = UIColor.systemGreenColor;
+            [sl addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                [self set:dimRow ? @"Dim" : @"Alpha" value:@(round(((UISlider *)a.sender).value))];
+            }] forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
+            cell.accessoryView = sl;
+            break;
+        }
+        default:
+            cell.textLabel.text = @"Dùng lại nền mặc định";
+            cell.textLabel.textColor = UIColor.systemRedColor;
+            break;
+    }
+    return cell;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.row == 1 || ip.row == 2) {
+        self.editingKey = ip.row == 1 ? @"1" : @"2";
+        UIColorPickerViewController *cp = [UIColorPickerViewController new];
+        cp.delegate = self; cp.supportsAlpha = NO;
+        cp.selectedColor = QDColorFromHex([self get:self.editingKey], UIColor.systemPurpleColor);
+        [self presentViewController:cp animated:YES completion:nil];
+    } else if (ip.row == 3) {
+        UIImagePickerController *ipc = [UIImagePickerController new];
+        ipc.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+        ipc.delegate = self;
+        [self presentViewController:ipc animated:YES completion:nil];
+    } else if ((ip.row == 5 && [self isApp]) || ip.row == 6) {
+        for (NSString *n in @[@"Mode", @"1", @"2", @"Dim", @"Alpha"]) {
+            NSString *key = [self k:n];
+            if ([self isApp]) [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
+            else CFPreferencesSetAppValue((__bridge CFStringRef)key, NULL, CFSTR("com.tweak.quickdial.call"));
+        }
+        [self set:@"Mode" value:@0];
+    }
+}
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDHexFromColor(vc.selectedColor)]; }
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self set:self.editingKey value:QDHexFromColor(vc.selectedColor)]; }
+- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
+    UIImage *im = info[UIImagePickerControllerOriginalImage];
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if (!im) return;
+    CGFloat maxS = 1400, sc = MIN(1, maxS / MAX(im.size.width, im.size.height));
+    CGSize sz = CGSizeMake(round(im.size.width * sc), round(im.size.height * sc));
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
+    UIImage *small = [r imageWithActions:^(UIGraphicsImageRendererContext *c) { [im drawInRect:CGRectMake(0, 0, sz.width, sz.height)]; }];
+    NSString *path = QDBGImagePath(self.target);
+    [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    [UIImageJPEGRepresentation(small, 0.85) writeToFile:path atomically:YES];
+    [self set:@"Mode" value:@(QDBGImage)];
+}
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker { [picker dismissViewControllerAnimated:YES completion:nil]; }
 @end

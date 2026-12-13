@@ -1,5 +1,6 @@
 // Phone Magic — bàn phím số tối giản, mở lên là gọi.
 
+#import "QDBackground.h"
 #import "DialViewController.h"
 #import "PhoneUtils.h"
 #import "QDSettings.h"
@@ -503,6 +504,7 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    QDApplyAppBackground(self);
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.number = [NSMutableString string];

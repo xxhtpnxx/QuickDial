@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = QuickDial
 QuickDial_ARCHS = arm64
-QuickDial_FILES = main.m AppDelegate.m DialViewController.m RecentsViewController.m CallDetailViewController.m ContactsViewController.m SettingsViewController.m QDSettings.m PhoneUtils.m QDStore.m QDRecordings.m QDBackup.m QDStorage.m QDLabelSheet.m BlockViewController.m
+QuickDial_FILES = main.m AppDelegate.m DialViewController.m RecentsViewController.m CallDetailViewController.m ContactsViewController.m SettingsViewController.m QDSettings.m PhoneUtils.m QDStore.m QDRecordings.m QDBackup.m QDStorage.m QDLabelSheet.m BlockViewController.m QDBackground.m
 QuickDial_FRAMEWORKS = UIKit AudioToolbox AVFoundation Contacts ContactsUI UserNotifications UniformTypeIdentifiers
 QuickDial_CFLAGS = -fobjc-arc
 QuickDial_LIBRARIES = sqlite3
@@ -15,7 +15,7 @@ QuickDial_CODESIGN_FLAGS = -Sentitlements.plist
 
 # Tweak nhỏ trong SpringBoard để đọc bộ nhớ tạm cho nút Dán
 TWEAK_NAME = QuickDialClip
-QuickDialClip_FILES = QuickDialClip.x QDCallCard.m
+QuickDialClip_FILES = QuickDialClip.x QDCallCard.m QDBackground.m
 QuickDialClip_CFLAGS = -fobjc-arc
 QuickDialClip_FRAMEWORKS = UIKit Contacts AudioToolbox
 QuickDialClip_LIBRARIES = sqlite3
