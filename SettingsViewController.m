@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 39;
+        case QDSecCall: return 40;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         default:         return 1;
@@ -711,6 +711,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
         case 36: return [self callSlider:@"Bo góc khung mở thêm" key:@"panelRadius" def:26 min:0 max:100];
         case 37: return [self callToggle:@"Khung (viền) quanh icon" sub:@"Tắt để chỉ còn icon + chữ màu" key:@"iconBorder" def:YES];
         case 38: return [self callMenu:@"Số dòng icon" key:@"iconRows" options:@[@"2 dòng", @"1 dòng"] def:0];
+        case 39: return [self callSlider:@"Chiều ngang khung mở thêm (%)" key:@"panelWidth" def:(qdCallVal(@"cardWidth") ? qdCallVal(@"cardWidth").doubleValue : 100) min:40 max:100];
         default: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = @"Dùng lại màu nền mặc định";

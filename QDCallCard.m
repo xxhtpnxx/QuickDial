@@ -1054,7 +1054,11 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     BOOL showMore = self.expanded;
     self.more.hidden = !showMore;
     [self layoutDock:bst size:bsz cardWidth:cw light:LM];
+    // Chiều ngang khung mở thêm: tự chỉnh riêng (% chiều ngang màn hình), mặc định bằng khung thu nhỏ
+    CGFloat cardW = cw;
+    CGFloat pcw = round((W - 24) * cfgNum(@"panelWidth", cfgNum(@"cardWidth", 100, 60, 100), 40, 100) / 100.0);
     if (self.expanded) {
+        CGFloat cw = pcw;   // bố cục bên trong khung mở thêm theo chiều ngang riêng
         CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
         // Lưới icon luôn căn giữa khung; chỉnh lề hai bên + khoảng cách trong Cài đặt
         CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 12, 2, 24);
@@ -1193,7 +1197,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         self.dock.frame = CGRectMake(round(x + (cw - df.size.width) / 2), dockY, df.size.width, df.size.height);
         // Khung riêng cùng chiều ngang + cùng tỉ lệ với khung trên
         self.panel.transform = CGAffineTransformIdentity;
-        self.panel.frame = CGRectMake(x, panelY, cw, MAX(panelH, 1));
+        self.panel.frame = CGRectMake(round(x + (cardW - pcw) / 2), panelY, pcw, MAX(panelH, 1));
         if (sc != 1) self.panel.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, MAX(panelH, 1) * (sc - 1) / 2));
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
