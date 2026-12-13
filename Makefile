@@ -15,9 +15,10 @@ QuickDial_CODESIGN_FLAGS = -Sentitlements.plist
 
 # Tweak nhỏ trong SpringBoard để đọc bộ nhớ tạm cho nút Dán
 TWEAK_NAME = QuickDialClip
-QuickDialClip_FILES = QuickDialClip.x
+QuickDialClip_FILES = QuickDialClip.x QDCallCard.m
 QuickDialClip_CFLAGS = -fobjc-arc
-QuickDialClip_FRAMEWORKS = UIKit Contacts
+QuickDialClip_FRAMEWORKS = UIKit Contacts AudioToolbox
+QuickDialClip_LIBRARIES = sqlite3
 
 include $(THEOS_MAKE_PATH)/application.mk
 include $(THEOS_MAKE_PATH)/tweak.mk

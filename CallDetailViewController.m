@@ -36,7 +36,7 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen, QDRowSMS };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen, QDRowSMS, QDRowNote };
 
 // Lịch sử ở trên, thông tin ở dưới
 static const NSInteger kSecHistory = 0;
@@ -103,6 +103,7 @@ static const NSInteger kSecInfo = 1;
     }
     NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
     if ([self isPhone]) [rows addObject:@(QDRowSMS)];
+    if ([self isPhone]) [rows addObject:@(QDRowNote)];
     if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
     if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
     [rows addObject:@(QDRowCopy)];
@@ -400,6 +401,14 @@ static const NSInteger kSecInfo = 1;
             cell.detailTextLabel.text = self.number.length ? QDFormatNumber(QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number) : @"Số ẩn";
             cell.detailTextLabel.textColor = UIColor.systemGreenColor;
             break;
+        case QDRowNote: {
+            NSString *note = [self noteText];
+            cell.textLabel.text = @"Ghi chú";
+            cell.detailTextLabel.text = note ?: @"Thêm ghi chú ›";
+            cell.detailTextLabel.numberOfLines = 2;
+            cell.detailTextLabel.textColor = note ? UIColor.labelColor : UIColor.systemGreenColor;
+            break;
+        }
         case QDRowSMS:
             cell.textLabel.text = @"Nhắn tin";
             cell.textLabel.textColor = UIColor.systemGreenColor;
@@ -479,6 +488,7 @@ static const NSInteger kSecInfo = 1;
     switch ((QDInfoRow)self.rows[ip.row].integerValue) {
         case QDRowNumber:   [self doCall]; break;
         case QDRowCarrier:  break;
+        case QDRowNote: [self editNote]; break;
         case QDRowSMS: {
             NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
             [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"sms:" stringByAppendingString:n]] options:@{} completionHandler:nil];
@@ -506,5 +516,36 @@ static const NSInteger kSecInfo = 1;
             break;
     }
 }
+
+#pragma mark - Ghi chú (dùng chung với khung cuộc gọi)
+
+- (NSString *)noteText {
+    CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.notes"));
+    NSDictionary *d = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("notes"), CFSTR("com.tweak.quickdial.notes")));
+    NSString *s = [d isKindOfClass:NSDictionary.class] ? d[QDNormalizeVN(self.number)] : nil;
+    return [s isKindOfClass:NSString.class] && s.length ? s : nil;
+}
+
+- (void)editNote {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Ghi chú" message:QDFormatNumber(self.number) preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = [self noteText]; tf.placeholder = @"Vd: cần 2PN, tầm 12tr, xem cuối tuần"; tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    __weak UIAlertController *wa = a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *t = [wa.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.notes"));
+        NSDictionary *old = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("notes"), CFSTR("com.tweak.quickdial.notes")));
+        NSMutableDictionary *d = [old isKindOfClass:NSDictionary.class] ? [old mutableCopy] : [NSMutableDictionary dictionary];
+        NSString *k = QDNormalizeVN(self.number);
+        if (t.length) d[k] = t; else [d removeObjectForKey:k];
+        CFPreferencesSetAppValue(CFSTR("notes"), (__bridge CFPropertyListRef)d, CFSTR("com.tweak.quickdial.notes"));
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.notes"));
+        [self.tableView reloadData];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
 
 @end

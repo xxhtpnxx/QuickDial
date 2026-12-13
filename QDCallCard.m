@@ -1,0 +1,708 @@
+// QDCallCard.m — chạy trong SpringBoard (cùng tweak QuickDialClip)
+// Khung cuộc gọi kiểu A: số/tên · ● REC giờ · 🏷 nhãn; chạm để mở rộng (thông tin + nút nhanh).
+// Rung khi bắt máy / cúp máy. Bảng nhanh sau cuộc gọi với số lạ.
+// Cài đặt: domain com.tweak.quickdial.call (app Phone Magic → Cài đặt → Khung cuộc gọi).
+
+#import <UIKit/UIKit.h>
+#import <Contacts/Contacts.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import <sqlite3.h>
+#import <dlfcn.h>
+
+#define CALL_DOMAIN  CFSTR("com.tweak.quickdial.call")
+#define NOTES_DOMAIN CFSTR("com.tweak.quickdial.notes")
+#define LABEL_DOMAIN CFSTR("com.apple.mobilephone")
+
+#pragma mark - Tiện ích
+
+static BOOL cfgBool(NSString *k, BOOL d) {
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)k, CALL_DOMAIN));
+    return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : d;
+}
+
+static NSString *ccNorm(NSString *raw) {
+    if (![raw isKindOfClass:NSString.class]) return @"";
+    NSMutableString *d = [NSMutableString string];
+    for (NSUInteger i = 0; i < raw.length; i++) { unichar c = [raw characterAtIndex:i]; if (c >= '0' && c <= '9') [d appendFormat:@"%C", c]; }
+    if ([raw hasPrefix:@"+84"] || ([d hasPrefix:@"84"] && (d.length == 11 || d.length == 12))) return [@"0" stringByAppendingString:[d substringFromIndex:2]];
+    return d;
+}
+
+static NSString *ccFormat(NSString *n) {
+    if (n.length == 10) return [NSString stringWithFormat:@"%@ %@ %@", [n substringToIndex:4], [n substringWithRange:NSMakeRange(4, 3)], [n substringFromIndex:7]];
+    return n;
+}
+
+static NSString *ccCarrier(NSString *p) {
+    if ([p hasPrefix:@"02"] && p.length == 11) return @"Máy bàn";
+    if (p.length < 3 || ![p hasPrefix:@"0"]) return nil;
+    NSDictionary *g = @{@"Viettel": @[@"032", @"033", @"034", @"035", @"036", @"037", @"038", @"039", @"086", @"096", @"097", @"098"],
+                        @"Vinaphone": @[@"081", @"082", @"083", @"084", @"085", @"088", @"091", @"094"],
+                        @"MobiFone": @[@"070", @"076", @"077", @"078", @"079", @"089", @"090", @"093"],
+                        @"Vietnamobile": @[@"052", @"056", @"058", @"092"], @"Gmobile": @[@"059", @"099"], @"iTel": @[@"087"]};
+    NSString *pre = [p substringToIndex:3];
+    for (NSString *k in g) if ([g[k] containsObject:pre]) return k;
+    return nil;
+}
+
+static NSDictionary *ccLabels(void) {
+    CFPreferencesAppSynchronize(LABEL_DOMAIN);
+    NSDictionary *d = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("PTNumberLabels"), LABEL_DOMAIN));
+    return [d isKindOfClass:NSDictionary.class] ? d : @{};
+}
+static NSString *ccLabel(NSString *n) { NSString *l = ccLabels()[n]; return [l isKindOfClass:NSString.class] && l.length ? l : nil; }
+static void ccSetLabel(NSString *n, NSString *l) {
+    NSMutableDictionary *d = [ccLabels() mutableCopy];
+    l = [l stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (l.length) d[n] = l; else [d removeObjectForKey:n];
+    CFPreferencesSetAppValue(CFSTR("PTNumberLabels"), (__bridge CFPropertyListRef)d, LABEL_DOMAIN);
+    CFPreferencesAppSynchronize(LABEL_DOMAIN);
+}
+
+static NSDictionary *ccNotes(void) {
+    CFPreferencesAppSynchronize(NOTES_DOMAIN);
+    NSDictionary *d = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("notes"), NOTES_DOMAIN));
+    return [d isKindOfClass:NSDictionary.class] ? d : @{};
+}
+static NSString *ccNote(NSString *n) { NSString *s = ccNotes()[n]; return [s isKindOfClass:NSString.class] && s.length ? s : nil; }
+static void ccSetNote(NSString *n, NSString *s) {
+    NSMutableDictionary *d = [ccNotes() mutableCopy];
+    s = [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (s.length) d[n] = s; else [d removeObjectForKey:n];
+    CFPreferencesSetAppValue(CFSTR("notes"), (__bridge CFPropertyListRef)d, NOTES_DOMAIN);
+    CFPreferencesAppSynchronize(NOTES_DOMAIN);
+}
+
+static NSString *ccContactName(NSString *n) {
+    if (n.length < 3 || [CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] != CNAuthorizationStatusAuthorized) return nil;
+    @try {
+        NSPredicate *p = [CNContact predicateForContactsMatchingPhoneNumber:[CNPhoneNumber phoneNumberWithStringValue:n]];
+        NSArray *keys = @[[CNContactFormatter descriptorForRequiredKeysForStyle:CNContactFormatterStyleFullName]];
+        CNContact *c = [[CNContactStore new] unifiedContactsMatchingPredicate:p keysToFetch:keys error:nil].firstObject;
+        return c ? [CNContactFormatter stringFromContact:c style:CNContactFormatterStyleFullName] : nil;
+    } @catch (NSException *e) { return nil; }
+}
+
+// Lịch sử với số này: số lần gọi, lần gần nhất (đọc thẳng CallHistory)
+static NSString *ccHistory(NSString *n) {
+    if (n.length < 3) return nil;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2("/var/mobile/Library/CallHistoryDB/CallHistory.storedata", &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { if (db) sqlite3_close(db); return nil; }
+    NSString *intl = [n hasPrefix:@"0"] ? [n substringFromIndex:1] : n;
+    NSString *sql = @"SELECT COUNT(*), MAX(ZDATE) FROM ZCALLRECORD WHERE ZADDRESS IN (?1, ?2, ?3)";
+    sqlite3_stmt *st = NULL;
+    NSString *out = nil;
+    if (sqlite3_prepare_v2(db, sql.UTF8String, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, n.UTF8String, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 2, [@"+84" stringByAppendingString:intl].UTF8String, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 3, [@"84" stringByAppendingString:intl].UTF8String, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            int cnt = sqlite3_column_int(st, 0);
+            double last = sqlite3_column_double(st, 1);
+            if (cnt > 0 && last > 0) {
+                NSDateFormatter *f = [NSDateFormatter new];
+                f.dateFormat = @"dd/MM HH:mm";
+                out = [NSString stringWithFormat:@"Lần thứ %d · lần trước %@", cnt + 1,
+                       [f stringFromDate:[NSDate dateWithTimeIntervalSinceReferenceDate:last]]];
+            } else {
+                out = @"Lần đầu gọi";
+            }
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(db);
+    return out;
+}
+
+static id ccCenter(void) {
+    dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities", RTLD_LAZY);
+    Class cc = objc_getClass("TUCallCenter");
+    return cc ? ((id (*)(id, SEL))objc_msgSend)(cc, NSSelectorFromString(@"sharedInstance")) : nil;
+}
+
+static id ccKV(id o, NSString *k) { @try { return [o valueForKey:k]; } @catch (NSException *e) { return nil; } }
+
+static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate); }
+
+#pragma mark - Cửa sổ cho chạm xuyên qua chỗ trống
+
+@interface QDPassWindow : UIWindow
+@end
+@implementation QDPassWindow
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    UIView *v = [super hitTest:p withEvent:e];
+    if (v == self || v == self.rootViewController.view) return nil;
+    return v;
+}
+- (BOOL)_canBecomeKeyWindow { return YES; }
+@end
+
+#pragma mark - Khung cuộc gọi
+
+@interface QDCallCard : NSObject
+@property (nonatomic, strong) QDPassWindow *window;
+@property (nonatomic, strong) UIView *card, *more, *sheet;
+@property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
+@property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel;
+@property (nonatomic, strong) NSArray<UIButton *> *quick;
+@property (nonatomic, strong) id call;
+@property (nonatomic, copy) NSString *uid, *number, *name, *history;
+@property (nonatomic) BOOL incoming, connected, expanded, muted, everConnected;
+@property (nonatomic, strong) NSDate *connectDate, *recStart;
+@property (nonatomic, strong) NSTimer *tick;
+@property (nonatomic, strong) NSTimer *sheetTimer;
++ (instancetype)shared;
+@end
+
+@implementation QDCallCard
+
++ (instancetype)shared { static QDCallCard *s; static dispatch_once_t o; dispatch_once(&o, ^{ s = [QDCallCard new]; }); return s; }
+
+- (UIViewController *)host { return self.window.rootViewController; }
+
+- (void)ensureWindow {
+    if (self.window) return;
+    UIWindowScene *scene = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes)
+        if ([sc isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)sc; break; }
+    QDPassWindow *w = scene ? [[QDPassWindow alloc] initWithWindowScene:scene] : [[QDPassWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    w.frame = UIScreen.mainScreen.bounds;
+    w.windowLevel = UIWindowLevelStatusBar + 90;
+    w.backgroundColor = UIColor.clearColor;
+    UIViewController *vc = [UIViewController new];
+    vc.view.backgroundColor = UIColor.clearColor;
+    w.rootViewController = vc;
+    w.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    w.hidden = YES;
+    self.window = w;
+
+    UIView *c = [UIView new];
+    c.backgroundColor = [UIColor colorWithRed:0.19 green:0.19 blue:0.2 alpha:0.97];
+    c.layer.cornerRadius = 26;
+    c.layer.cornerCurve = kCACornerCurveContinuous;
+    c.layer.shadowColor = UIColor.blackColor.CGColor;
+    c.layer.shadowOpacity = 0.45;
+    c.layer.shadowRadius = 14;
+    c.layer.shadowOffset = CGSizeMake(0, 6);
+    [c addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleExpand)]];
+    [vc.view addSubview:c];
+    self.card = c;
+
+    UIButton *(^round)(void) = ^UIButton *{
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.layer.cornerRadius = 23;
+        b.tintColor = UIColor.whiteColor;
+        [c addSubview:b];
+        return b;
+    };
+    self.leftBtn = round();
+    self.rightBtn = round();
+    [self.leftBtn addTarget:self action:@selector(leftTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.rightBtn addTarget:self action:@selector(rightTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UILabel *(^lbl)(UIFont *, UIColor *) = ^UILabel *(UIFont *f, UIColor *col) {
+        UILabel *l = [UILabel new];
+        l.font = f; l.textColor = col; l.textAlignment = NSTextAlignmentCenter;
+        l.adjustsFontSizeToFitWidth = YES; l.minimumScaleFactor = 0.7;
+        [c addSubview:l];
+        return l;
+    };
+    self.nameLabel = lbl([UIFont systemFontOfSize:18 weight:UIFontWeightSemibold], UIColor.whiteColor);
+    self.subLabel = lbl([UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium], [UIColor colorWithWhite:0.82 alpha:1]);
+    self.tagLabel = lbl([UIFont systemFontOfSize:13 weight:UIFontWeightSemibold], UIColor.systemPinkColor);
+
+    UIView *m = [UIView new];
+    m.hidden = YES;
+    [c addSubview:m];
+    self.more = m;
+    UIView *line = [UIView new];
+    line.backgroundColor = [UIColor colorWithWhite:1 alpha:0.15];
+    line.tag = 77;
+    [m addSubview:line];
+    UILabel *info = [UILabel new];
+    info.numberOfLines = 0;
+    info.font = [UIFont systemFontOfSize:12.5];
+    info.textColor = [UIColor colorWithWhite:0.9 alpha:1];
+    [m addSubview:info];
+    self.infoLabel = info;
+
+    NSArray *defs = @[@[@"mic.slash", @"Tắt mic", @0xAEAEB2, @"qMute"], @[@"message.circle", @"Zalo", @0x0A84FF, @"qZalo"],
+                      @[@"doc.on.doc", @"Chép", @0xFFD60A, @"qCopy"], @[@"tag", @"Nhãn", @0xFF375F, @"qLabel"],
+                      @[@"note.text", @"Ghi chú", @0x30D158, @"qNote"]];
+    NSMutableArray *qs = [NSMutableArray array];
+    for (NSArray *d in defs) {
+        NSInteger hex = [d[2] integerValue];
+        UIColor *col = [UIColor colorWithRed:((hex >> 16) & 255) / 255.0 green:((hex >> 8) & 255) / 255.0 blue:(hex & 255) / 255.0 alpha:1];
+        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+        cfg.image = [UIImage systemImageNamed:d[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
+        cfg.title = d[1];
+        cfg.imagePlacement = NSDirectionalRectEdgeTop;
+        cfg.imagePadding = 3;
+        cfg.baseForegroundColor = col;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(5, 2, 5, 2);
+        cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
+            NSMutableDictionary *x = [a mutableCopy]; x[NSFontAttributeName] = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium]; return x;
+        };
+        cfg.background.cornerRadius = 9;
+        cfg.background.strokeWidth = 1;
+        cfg.background.strokeColor = [col colorWithAlphaComponent:0.55];
+        cfg.background.backgroundColor = [col colorWithAlphaComponent:0.12];
+        UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+        [b addTarget:self action:NSSelectorFromString(d[3]) forControlEvents:UIControlEventTouchUpInside];
+        [m addSubview:b];
+        [qs addObject:b];
+    }
+    self.quick = qs;
+}
+
+#pragma mark Trạng thái cuộc gọi
+
+- (void)callChanged:(id)call {
+    int status = [ccKV(call, @"status") intValue];
+    BOOL outgoing = [ccKV(call, @"outgoing") boolValue];
+    NSString *uid = ccKV(call, @"uniqueProxyIdentifier");
+    if (![uid isKindOfClass:NSString.class]) uid = [NSString stringWithFormat:@"%p", call];
+    // Chỉ cuộc gọi di động thường (bỏ qua Zalo/FaceTime… qua CallKit)
+    NSString *pid = ccKV(ccKV(call, @"provider"), @"identifier");
+    if ([pid isKindOfClass:NSString.class] && pid.length && ![pid hasPrefix:@"com.apple.coretelephony"] && ![pid isEqualToString:@"com.apple.telephonyutilities.callservicesd"]) return;
+
+    if (status == 6 || status == 5) {
+        if ([uid isEqualToString:self.uid]) [self callEnded];
+        return;
+    }
+    if (status != 1 && status != 3 && status != 4) return;
+
+    if (![uid isEqualToString:self.uid]) {
+        // Cuộc gọi mới
+        self.uid = uid;
+        self.call = call;
+        self.incoming = !outgoing;
+        self.connected = NO; self.everConnected = NO; self.expanded = NO; self.muted = NO;
+        self.connectDate = nil;
+        NSString *raw = ccKV(ccKV(call, @"handle"), @"value");
+        if (![raw isKindOfClass:NSString.class]) raw = ccKV(call, @"destinationID");
+        self.number = ccNorm(raw);
+        self.name = nil; self.history = nil;
+        NSString *n = self.number;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSString *nm = ccContactName(n), *h = ccHistory(n);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (![n isEqualToString:self.number]) return;
+                self.name = nm; self.history = h;
+                [self render];
+            });
+        });
+        [self hideSheet];
+    }
+    self.call = call;
+    if (status == 1 && !self.connected) {
+        self.connected = YES; self.everConnected = YES;
+        self.connectDate = [NSDate date];
+        if (cfgBool(@"vibrate", YES) && !self.incoming) ccVibrate();
+    }
+    [self show];
+}
+
+- (void)callEnded {
+    BOOL was = self.everConnected;
+    NSString *n = self.number;
+    NSTimeInterval dur = self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0;
+    BOOL incoming = self.incoming;
+    self.uid = nil; self.call = nil; self.connected = NO;
+    [self.tick invalidate]; self.tick = nil;
+    self.card.hidden = YES;
+    if (was && cfgBool(@"vibrate", YES)) ccVibrate();
+    // Bảng nhanh với số lạ (đã nói chuyện, hoặc mình gọi đi)
+    if (cfgBool(@"afterSheet", YES) && n.length >= 8 && !self.name && (was || !incoming)) [self showSheetFor:n duration:dur];
+    else self.window.hidden = YES;
+}
+
+#pragma mark Hiển thị
+
+- (BOOL)shouldHideForSystemUI {
+    @try {
+        id sb = UIApplication.sharedApplication;
+        SEL fm = NSSelectorFromString(@"_accessibilityFrontMostApplication");
+        id app = [sb respondsToSelector:fm] ? ((id (*)(id, SEL))objc_msgSend)(sb, fm) : nil;
+        NSString *bid = ccKV(app, @"bundleIdentifier");
+        if ([bid isEqualToString:@"com.apple.InCallService"]) return YES;   // màn hình cuộc gọi đầy đủ đang mở
+        id lsm = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("SBLockScreenManager"), NSSelectorFromString(@"sharedInstance"));
+        if ([ccKV(lsm, @"isUILocked") boolValue]) return YES;                 // đang khoá máy
+    } @catch (NSException *e) {}
+    return NO;
+}
+
+- (void)show {
+    if (!cfgBool(@"card", YES)) return;
+    [self ensureWindow];
+    self.window.hidden = NO;
+    self.card.hidden = NO;
+    [self render];
+    if (!self.tick) {
+        __weak typeof(self) ws = self;
+        self.tick = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [ws tickUpdate]; }];
+    }
+}
+
+- (void)tickUpdate {
+    BOOL hide = [self shouldHideForSystemUI];
+    self.card.alpha = hide ? 0 : 1;
+    self.card.userInteractionEnabled = !hide;
+    [self updateSub];
+}
+
+- (NSString *)mmss:(NSTimeInterval)t {
+    long s = MAX(0, lround(t));
+    return s >= 3600 ? [NSString stringWithFormat:@"%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60]
+                     : [NSString stringWithFormat:@"%02ld:%02ld", s / 60, s % 60];
+}
+
+- (void)updateSub {
+    NSMutableAttributedString *a = [NSMutableAttributedString new];
+    UIFont *f = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    UIColor *g = [UIColor colorWithWhite:0.82 alpha:1];
+    if (!self.connected) {
+        [a appendAttributedString:[[NSAttributedString alloc] initWithString:self.incoming ? @"Cuộc gọi đến" : @"Đang gọi…"
+                                                                  attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: g}]];
+    } else {
+        if (self.recStart) {
+            BOOL blink = ((long)(NSDate.date.timeIntervalSince1970 * 2)) % 2 == 0;
+            UIColor *red = [UIColor colorWithRed:1 green:0.27 blue:0.23 alpha:1];
+            [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"● " attributes:@{NSFontAttributeName: f,
+                NSForegroundColorAttributeName: blink ? red : [red colorWithAlphaComponent:0.3]}]];
+            [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"REC  " attributes:@{
+                NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightHeavy], NSForegroundColorAttributeName: red}]];
+        }
+        [a appendAttributedString:[[NSAttributedString alloc] initWithString:[self mmss:-self.connectDate.timeIntervalSinceNow]
+                                                                  attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: g}]];
+        if (self.muted) [a appendAttributedString:[[NSAttributedString alloc] initWithString:@"  · Tắt mic" attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.systemOrangeColor}]];
+    }
+    self.subLabel.attributedText = a;
+}
+
+- (void)render {
+    if (!self.card) return;
+    CGFloat W = UIScreen.mainScreen.bounds.size.width;
+    CGFloat top = self.window.safeAreaInsets.top;
+    if (top < 20) top = 59;
+    CGFloat cw = W - 24, x = 12, y = top + 6;
+    if (self.incoming && !self.connected) y = top + 96;   // để chỗ cho khung cuộc gọi đến của iOS
+
+    NSString *tag = ccLabel(self.number);
+    self.nameLabel.text = self.name ?: (self.number.length ? ccFormat(self.number) : @"Số ẩn");
+    self.tagLabel.text = tag ? [@"🏷 " stringByAppendingString:tag] : nil;
+    [self updateSub];
+
+    // Nút trái/phải
+    UIImageSymbolConfiguration *ic = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold];
+    if (self.incoming && !self.connected) {
+        self.leftBtn.backgroundColor = UIColor.systemRedColor;
+        [self.leftBtn setImage:[UIImage systemImageNamed:@"phone.down.fill" withConfiguration:ic] forState:UIControlStateNormal];
+        self.rightBtn.backgroundColor = UIColor.systemGreenColor;
+        [self.rightBtn setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:ic] forState:UIControlStateNormal];
+    } else {
+        BOOL spk = [self speakerOn];
+        self.leftBtn.backgroundColor = spk ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.15];
+        self.leftBtn.tintColor = spk ? UIColor.blackColor : UIColor.whiteColor;
+        [self.leftBtn setImage:[UIImage systemImageNamed:@"speaker.wave.2.fill" withConfiguration:ic] forState:UIControlStateNormal];
+        self.rightBtn.backgroundColor = UIColor.systemRedColor;
+        self.rightBtn.tintColor = UIColor.whiteColor;
+        [self.rightBtn setImage:[UIImage systemImageNamed:@"phone.down.fill" withConfiguration:ic] forState:UIControlStateNormal];
+    }
+    if (self.incoming && !self.connected) self.leftBtn.tintColor = UIColor.whiteColor;
+
+    CGFloat h = tag ? 78 : 64;
+    self.leftBtn.frame = CGRectMake(12, (h - 46) / 2, 46, 46);
+    self.rightBtn.frame = CGRectMake(cw - 58, (h - 46) / 2, 46, 46);
+    CGFloat lx = 66, lw = cw - 132;
+    CGFloat ty = tag ? 9 : 10;
+    self.nameLabel.frame = CGRectMake(lx, ty, lw, 24);
+    self.subLabel.frame = CGRectMake(lx, ty + 24, lw, 18);
+    self.tagLabel.frame = CGRectMake(lx, ty + 42, lw, 18);
+    self.tagLabel.hidden = !tag;
+
+    // Phần mở rộng
+    self.more.hidden = !self.expanded;
+    if (self.expanded) {
+        NSMutableArray *lines = [NSMutableArray array];
+        if (self.name && self.number.length) [lines addObject:[NSString stringWithFormat:@"Số: %@", ccFormat(self.number)]];
+        NSString *car = ccCarrier(self.number);
+        if (car) [lines addObject:[@"Nhà mạng: " stringByAppendingString:car]];
+        if (self.history) [lines addObject:[@"Đã gọi: " stringByAppendingString:self.history]];
+        NSString *note = ccNote(self.number);
+        if (note) [lines addObject:[@"Ghi chú: " stringByAppendingString:note]];
+        if (!lines.count) [lines addObject:@"Chưa có thông tin thêm"];
+        self.infoLabel.text = [lines componentsJoinedByString:@"\n"];
+        CGFloat iw = cw - 28;
+        CGFloat ih = ceil([self.infoLabel sizeThatFits:CGSizeMake(iw, 400)].height);
+        [self.more viewWithTag:77].frame = CGRectMake(14, 0, cw - 28, 0.5);
+        self.infoLabel.frame = CGRectMake(14, 8, iw, ih);
+        CGFloat by = 8 + ih + 10, bw = (cw - 28 - 4 * 6) / 5;
+        for (NSUInteger i = 0; i < self.quick.count; i++) {
+            UIButton *b = self.quick[i];
+            b.frame = CGRectMake(14 + i * (bw + 6), by, bw, 46);
+            b.enabled = (i == 0) ? self.connected : self.number.length > 0;
+            b.alpha = b.enabled ? 1 : 0.4;
+        }
+        UIButtonConfiguration *mc = self.quick[0].configuration;
+        mc.title = self.muted ? @"Bật mic" : @"Tắt mic";
+        mc.image = [UIImage systemImageNamed:self.muted ? @"mic.fill" : @"mic.slash" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium]];
+        self.quick[0].configuration = mc;
+        self.more.frame = CGRectMake(0, h, cw, by + 46 + 12);
+        h += self.more.frame.size.height;
+    }
+    [UIView animateWithDuration:0.18 animations:^{ self.card.frame = CGRectMake(x, y, cw, h); }];
+}
+
+- (void)toggleExpand {
+    self.expanded = !self.expanded;
+    [self render];
+}
+
+#pragma mark Hành động
+
+- (void)leftTapped {
+    if (self.incoming && !self.connected) { [self endCall]; return; }
+    [self toggleSpeaker];
+}
+- (void)rightTapped {
+    if (self.incoming && !self.connected) {
+        id c = ccCenter();
+        SEL ans = NSSelectorFromString(@"answerCall:");
+        if (self.call && [c respondsToSelector:ans]) ((void (*)(id, SEL, id))objc_msgSend)(c, ans, self.call);
+        return;
+    }
+    [self endCall];
+}
+- (void)endCall {
+    id c = ccCenter();
+    SEL d = NSSelectorFromString(@"disconnectCall:");
+    if (self.call && [c respondsToSelector:d]) ((void (*)(id, SEL, id))objc_msgSend)(c, d, self.call);
+}
+
+- (id)routeController {
+    id c = ccCenter();
+    id rc = ccKV(c, @"routeController");
+    if (!rc) rc = ccKV(c, @"audioRouteController");
+    return rc;
+}
+- (BOOL)speakerOn {
+    id picked = ccKV([self routeController], @"pickedRoute");
+    return [ccKV(picked, @"isSpeaker") boolValue];
+}
+- (void)toggleSpeaker {
+    @try {
+        id rc = [self routeController];
+        NSArray *routes = ccKV(rc, @"routes");
+        BOOL on = [self speakerOn];
+        id target = nil;
+        for (id r in routes) {
+            if (on ? [ccKV(r, @"isReceiver") boolValue] : [ccKV(r, @"isSpeaker") boolValue]) { target = r; break; }
+        }
+        if (on && !target) for (id r in routes) if (![ccKV(r, @"isSpeaker") boolValue]) { target = r; break; }
+        SEL pick = NSSelectorFromString(@"pickRoute:");
+        if (target && [rc respondsToSelector:pick]) ((void (*)(id, SEL, id))objc_msgSend)(rc, pick, target);
+    } @catch (NSException *e) {}
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self render]; });
+}
+
+- (void)qMute {
+    if (!self.call) return;
+    self.muted = !self.muted;
+    SEL s = NSSelectorFromString(@"setUplinkMuted:");
+    @try { if ([self.call respondsToSelector:s]) ((void (*)(id, SEL, BOOL))objc_msgSend)(self.call, s, self.muted); } @catch (NSException *e) {}
+    [self render];
+}
+- (void)openZalo:(NSString *)n {
+    if (!n.length) return;
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"https://zalo.me/" stringByAppendingString:n]] options:@{} completionHandler:nil];
+}
+- (void)qZalo { [self openZalo:self.number]; }
+- (void)qCopy {
+    if (!self.number.length) return;
+    UIPasteboard.generalPasteboard.string = self.number;
+    [self toast:[@"Đã chép " stringByAppendingString:ccFormat(self.number)]];
+}
+- (void)qLabel { [self askLabel:self.number]; }
+- (void)qNote { [self askNote:self.number]; }
+
+- (void)present:(UIViewController *)vc {
+    [self ensureWindow];
+    self.window.hidden = NO;
+    [self.window makeKeyAndVisible];
+    [self.host presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)askLabel:(NSString *)n {
+    if (!n.length) return;
+    NSString *cur = ccLabel(n);
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:cur ? @"Sửa nhãn" : @"Gắn nhãn" message:ccFormat(n) preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) { tf.text = cur; tf.placeholder = @"Vd: Khách xem nhà K30"; tf.clearButtonMode = UITextFieldViewModeWhileEditing; }];
+    __weak UIAlertController *wa = a;
+    for (NSString *q in @[@"Khách xem nhà", @"Chủ nhà", @"Môi giới", @"Quảng cáo"]) {
+        [a addAction:[UIAlertAction actionWithTitle:q style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { ccSetLabel(n, q); [self afterEdit]; }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Lưu chữ đã gõ" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        ccSetLabel(n, wa.textFields.firstObject.text); [self afterEdit];
+    }]];
+    if (cur) [a addAction:[UIAlertAction actionWithTitle:@"Xoá nhãn" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { ccSetLabel(n, nil); [self afterEdit]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { [self afterEdit]; }]];
+    [self present:a];
+}
+
+- (void)askNote:(NSString *)n {
+    if (!n.length) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Ghi chú" message:ccFormat(n) preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) { tf.text = ccNote(n); tf.placeholder = @"Vd: cần 2PN, tầm 12tr, xem cuối tuần"; tf.clearButtonMode = UITextFieldViewModeWhileEditing; }];
+    __weak UIAlertController *wa = a;
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { [self afterEdit]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        ccSetNote(n, wa.textFields.firstObject.text); [self afterEdit];
+    }]];
+    [self present:a];
+}
+
+- (void)afterEdit {
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/labels-changed"), NULL, NULL, true);
+    if (self.uid) [self render];
+    else if (self.sheet.hidden || !self.sheet) self.window.hidden = YES;
+    else [self refreshSheet];
+}
+
+- (void)toast:(NSString *)msg {
+    UILabel *l = [UILabel new];
+    l.text = msg;
+    l.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    l.textColor = UIColor.whiteColor;
+    l.textAlignment = NSTextAlignmentCenter;
+    l.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.95];
+    l.layer.cornerRadius = 12;
+    l.clipsToBounds = YES;
+    CGFloat W = UIScreen.mainScreen.bounds.size.width;
+    l.frame = CGRectMake(40, CGRectGetMaxY(self.card.frame) + 10, W - 80, 36);
+    [self.host.view addSubview:l];
+    [UIView animateWithDuration:0.3 delay:1.3 options:0 animations:^{ l.alpha = 0; } completion:^(BOOL f) { [l removeFromSuperview]; }];
+}
+
+#pragma mark Bảng nhanh sau cuộc gọi
+
+- (void)showSheetFor:(NSString *)n duration:(NSTimeInterval)dur {
+    [self ensureWindow];
+    [self.sheet removeFromSuperview];
+    CGFloat W = UIScreen.mainScreen.bounds.size.width, H = UIScreen.mainScreen.bounds.size.height;
+    UIView *s = [UIView new];
+    s.backgroundColor = [UIColor colorWithRed:0.11 green:0.11 blue:0.12 alpha:0.98];
+    s.layer.cornerRadius = 22;
+    s.layer.cornerCurve = kCACornerCurveContinuous;
+    s.layer.shadowColor = UIColor.blackColor.CGColor; s.layer.shadowOpacity = 0.5; s.layer.shadowRadius = 16;
+    s.accessibilityValue = n;
+    UILabel *t = [UILabel new];
+    t.text = dur > 0 ? [NSString stringWithFormat:@"Vừa gọi xong · %@", [self mmss:dur]] : @"Vừa gọi xong";
+    t.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    t.textColor = UIColor.whiteColor; t.textAlignment = NSTextAlignmentCenter;
+    t.frame = CGRectMake(16, 12, W - 48, 20);
+    [s addSubview:t];
+    UILabel *sub = [UILabel new];
+    sub.tag = 88;
+    sub.font = [UIFont systemFontOfSize:12.5];
+    sub.textColor = [UIColor colorWithWhite:0.6 alpha:1]; sub.textAlignment = NSTextAlignmentCenter;
+    sub.frame = CGRectMake(16, 34, W - 48, 18);
+    [s addSubview:sub];
+    NSArray *defs = @[@[@"tag", @"Gắn nhãn", @0xFF375F, @"sLabel"], @[@"person.crop.circle.badge.plus", @"Lưu DB", @0xFF9F0A, @"sSave"],
+                      @[@"message.circle", @"Nhắn Zalo", @0x0A84FF, @"sZalo"], @[@"note.text", @"Ghi chú", @0x30D158, @"sNote"]];
+    CGFloat bw = (W - 24 - 32 - 3 * 10) / 4;
+    for (NSUInteger i = 0; i < defs.count; i++) {
+        NSArray *d = defs[i];
+        NSInteger hex = [d[2] integerValue];
+        UIColor *col = [UIColor colorWithRed:((hex >> 16) & 255) / 255.0 green:((hex >> 8) & 255) / 255.0 blue:(hex & 255) / 255.0 alpha:1];
+        UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+        cfg.image = [UIImage systemImageNamed:d[0] withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium]];
+        cfg.title = d[1];
+        cfg.imagePlacement = NSDirectionalRectEdgeTop;
+        cfg.imagePadding = 5;
+        cfg.baseForegroundColor = col;
+        cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
+            NSMutableDictionary *x = [a mutableCopy]; x[NSFontAttributeName] = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium]; return x;
+        };
+        cfg.background.cornerRadius = 12;
+        cfg.background.strokeWidth = 1;
+        cfg.background.strokeColor = [col colorWithAlphaComponent:0.55];
+        cfg.background.backgroundColor = [col colorWithAlphaComponent:0.12];
+        UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
+        [b addTarget:self action:NSSelectorFromString(d[3]) forControlEvents:UIControlEventTouchUpInside];
+        b.frame = CGRectMake(16 + i * (bw + 10), 62, bw, 66);
+        [s addSubview:b];
+    }
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"Đóng" forState:UIControlStateNormal];
+    close.tintColor = [UIColor colorWithWhite:0.6 alpha:1];
+    close.frame = CGRectMake(16, 134, W - 56, 34);
+    [close addTarget:self action:@selector(hideSheet) forControlEvents:UIControlEventTouchUpInside];
+    [s addSubview:close];
+    CGFloat bottom = self.window.safeAreaInsets.bottom ?: 34;
+    s.frame = CGRectMake(12, H, W - 24, 176);
+    [self.host.view addSubview:s];
+    self.sheet = s;
+    self.window.hidden = NO;
+    [self refreshSheet];
+    [UIView animateWithDuration:0.25 animations:^{ s.frame = CGRectMake(12, H - bottom - 176 - 8, W - 24, 176); }];
+    [self.sheetTimer invalidate];
+    self.sheetTimer = [NSTimer scheduledTimerWithTimeInterval:20 repeats:NO block:^(NSTimer *x) {
+        if (!self.host.presentedViewController) [self hideSheet];
+    }];
+}
+
+- (void)refreshSheet {
+    NSString *n = self.sheet.accessibilityValue;
+    UILabel *sub = [self.sheet viewWithTag:88];
+    NSMutableArray *p = [NSMutableArray arrayWithObject:ccFormat(n)];
+    NSString *car = ccCarrier(n);
+    if (car) [p addObject:car];
+    NSString *tag = ccLabel(n);
+    if (tag) [p addObject:[@"🏷 " stringByAppendingString:tag]];
+    sub.text = [p componentsJoinedByString:@" · "];
+}
+
+- (void)hideSheet {
+    [self.sheetTimer invalidate]; self.sheetTimer = nil;
+    UIView *s = self.sheet;
+    self.sheet = nil;
+    if (!s) return;
+    CGFloat H = UIScreen.mainScreen.bounds.size.height;
+    [UIView animateWithDuration:0.2 animations:^{ s.frame = CGRectOffset(s.frame, 0, H - s.frame.origin.y); }
+                     completion:^(BOOL f) { [s removeFromSuperview]; if (!self.uid) self.window.hidden = YES; }];
+}
+
+- (void)sLabel { [self.sheetTimer invalidate]; [self askLabel:self.sheet.accessibilityValue]; }
+- (void)sNote  { [self.sheetTimer invalidate]; [self askNote:self.sheet.accessibilityValue]; }
+- (void)sZalo  { NSString *n = self.sheet.accessibilityValue; [self hideSheet]; [self openZalo:n]; }
+- (void)sSave  {
+    NSString *n = self.sheet.accessibilityValue;
+    [self hideSheet];
+    NSURL *u = [NSURL URLWithString:[@"phonemagic://save?n=" stringByAppendingString:n]];
+    [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+}
+
+#pragma mark Ghi âm XS báo bắt đầu / dừng ghi
+
+static void ccRecStart(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{ QDCallCard.shared.recStart = [NSDate date]; [QDCallCard.shared updateSub]; });
+}
+static void ccRecStop(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{ QDCallCard.shared.recStart = nil; [QDCallCard.shared updateSub]; });
+}
+
+@end
+
+void QDCallCardSetup(void) {
+    [NSNotificationCenter.defaultCenter addObserverForName:@"TUCallCenterCallStatusChangedNotification" object:nil
+                                                     queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        @try { [QDCallCard.shared callChanged:note.object]; } @catch (NSException *e) {}
+    }];
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccRecStart,
+                                    CFSTR("com.htpn.crxs.start.telephony"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, ccRecStop,
+                                    CFSTR("com.htpn.crxs.stop"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+}

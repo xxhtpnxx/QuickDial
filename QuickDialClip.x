@@ -167,8 +167,11 @@ static void blkSetup(void) {
     });
 }
 
+extern void QDCallCardSetup(void);
+
 %ctor {
     blkSetup();
+    QDCallCardSetup();
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onDialRequest,
                                     CFSTR("com.tweak.quickdial/dial-request"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, onClipRequest,

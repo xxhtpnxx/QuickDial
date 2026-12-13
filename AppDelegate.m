@@ -36,6 +36,8 @@ static void QDStyleTab(UIViewController *vc, NSString *title, NSString *symbol) 
     vc.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:QDTabIcon(symbol, NO) selectedImage:QDTabIcon(symbol, YES)];
 }
 
+static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info);
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
@@ -64,6 +66,33 @@ static void QDStyleTab(UIViewController *vc, NSString *title, NSString *symbol) 
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
+    // Khung cuộc gọi (SpringBoard) sửa nhãn / ghi chú → app tải lại
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, QDLabelsChangedFromSB,
+                                    CFSTR("com.tweak.quickdial/labels-changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    return YES;
+}
+
+static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        QDReloadLabels();
+        [NSNotificationCenter.defaultCenter postNotificationName:QDLabelsChangedNotification object:nil];
+    });
+}
+
+// phonemagic://save?n=0912…  (bảng nhanh sau cuộc gọi → Lưu DB)
+- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
+    if (![url.scheme isEqualToString:@"phonemagic"]) return NO;
+    NSString *n = nil;
+    for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems)
+        if ([q.name isEqualToString:@"n"]) n = q.value;
+    UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+    for (UIViewController *vc in tabs.viewControllers) {
+        if ([vc isKindOfClass:DialViewController.class]) {
+            tabs.selectedViewController = vc;
+            if ([url.host isEqualToString:@"save"] && n.length) [(DialViewController *)vc openSaveForNumber:n];
+            else if (n.length) [(DialViewController *)vc setNumberString:n];
+        }
+    }
     return YES;
 }
 

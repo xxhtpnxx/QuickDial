@@ -7,7 +7,7 @@
 #import "QDStorage.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
+typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
 
 @interface SettingsViewController () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) NSArray<NSString *> *themeNames;
@@ -45,6 +45,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
+        case QDSecCall: return 4;
         case QDSecStorage: return 6;
         default:         return 1;
     }
@@ -61,6 +62,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSec
         case QDSecSearch: return @"Ô tìm kiếm (tab Gần đây)";
         case QDSecHistory: return @"Lịch sử gần đây";
         case QDSecBackup: return @"Sao lưu & khôi phục";
+        case QDSecCall: return @"Khung cuộc gọi";
         case QDSecStorage: return @"Dung lượng";
         default:         return nil;
     }
@@ -71,6 +73,8 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSec
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
+    if (s == QDSecCall)
+        return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ.";
     if (s == QDSecStorage)
         return @"Lịch sử cuộc gọi là của iOS, Phone Magic chỉ đọc và chỉ tải số cuộc đã chọn ở trên, nên lịch sử nhiều lên không làm app chậm. Xoá ghi âm luôn giữ lại các bản đã gắn ★ trong Ghi âm XS.";
     if (s == QDSecBackup) {
@@ -279,6 +283,38 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecTheme, QDSecKeys, QDSec
             cell.textLabel.textColor = UIColor.systemRedColor;
             cell.imageView.image = [UIImage systemImageNamed:@"trash"];
             cell.imageView.tintColor = UIColor.systemRedColor;
+            return cell;
+        }
+        case QDSecCall: {
+            NSArray *rows = @[@[@"Hiện khung cuộc gọi", @"card"], @[@"Rung khi bắt máy / cúp máy", @"vibrate"],
+                              @[@"Bảng nhanh sau cuộc gọi", @"afterSheet"], @[@"Ẩn chấm REC riêng của Ghi âm XS", @"hideCRXS"]];
+            NSString *key = rows[ip.row][1];
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = rows[ip.row][0];
+            UISwitch *sw = [UISwitch new];
+            sw.onTintColor = UIColor.systemGreenColor;
+            CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+            NSNumber *v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, CFSTR("com.tweak.quickdial.call")));
+            if ([key isEqualToString:@"hideCRXS"]) {
+                NSDictionary *crxs = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.htpn.crxs.plist"];
+                sw.on = crxs[@"recBadge"] && ![crxs[@"recBadge"] boolValue];
+            } else sw.on = v ? v.boolValue : YES;
+            [sw addAction:[UIAction actionWithHandler:^(UIAction *a) {
+                BOOL on = ((UISwitch *)a.sender).isOn;
+                if ([key isEqualToString:@"hideCRXS"]) {
+                    // Tắt / bật lại viên REC lơ lửng của Ghi âm XS (REC đã nằm trong khung cuộc gọi)
+                    NSString *path = @"/var/mobile/Library/Preferences/com.htpn.crxs.plist";
+                    NSMutableDictionary *d = [[NSDictionary dictionaryWithContentsOfFile:path] mutableCopy] ?: [NSMutableDictionary dictionary];
+                    d[@"recBadge"] = @(!on);
+                    [d writeToFile:path atomically:YES];
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.htpn.crxs.prefs"), NULL, NULL, true);
+                    return;
+                }
+                CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)@(on), CFSTR("com.tweak.quickdial.call"));
+                CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+            }] forControlEvents:UIControlEventValueChanged];
+            cell.accessoryView = sw;
             return cell;
         }
         case QDSecBlock: {
