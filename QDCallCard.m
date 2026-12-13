@@ -491,7 +491,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGFloat wp = cfgNum(@"cardWidth", 100, 60, 100) / 100.0;
     CGFloat cw = round((W - 24) * wp), x = round((W - cw) / 2) + cfgNum(@"cardX", 0, -120, 120);
     CGFloat y = top + 6 + cfgNum(@"cardY", 0, -60, 600);
-    if (self.incoming && !self.connected && !self.preview) y += 90;   // để chỗ cho khung cuộc gọi đến của iOS
+    if (self.incoming && !self.connected && !self.preview && !QDCallCardSuppressSystemUI()) y += 90;   // để chỗ cho khung cuộc gọi đến của iOS
 
     NSString *tag = ccLabel(self.number);
     self.nameLabel.text = self.name ?: (self.number.length ? ccFormat(self.number) : @"Số ẩn");
@@ -530,10 +530,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.more.hidden = !self.expanded;
     if (self.expanded) {
         CGFloat ir = cfgNum(@"iconRadius", 9, 0, 22);
-        CGFloat by = 0, gap = 6, bw = floor((cw - 28 - 3 * gap) / 4), bh = 46;
+        // Lưới icon luôn căn giữa khung; chỉnh lề hai bên + khoảng cách trong Cài đặt
+        CGFloat pad = cfgNum(@"iconPad", 14, 4, 40), gap = cfgNum(@"iconGap", 6, 2, 16);
+        CGFloat by = 0, bw = floor((cw - 2 * pad - 3 * gap) / 4), bh = 46;
+        CGFloat gx = round((cw - (4 * bw + 3 * gap)) / 2);
         for (NSUInteger i = 0; i < self.quick.count; i++) {
             UIButton *b = self.quick[i];
-            b.frame = CGRectMake(14 + (i % 4) * (bw + gap), by + (i / 4) * (bh + gap), bw, bh);
+            b.frame = CGRectMake(gx + (i % 4) * (bw + gap), by + (i / 4) * (bh + gap), bw, bh);
             BOOL en = (i <= 1) ? self.connected : (i == 2 ? YES : self.number.length > 0);
             b.enabled = en;
             b.alpha = en ? 1 : 0.4;
@@ -581,8 +584,19 @@ void QDCallCardApplyOverlay(UIViewController *vc);
             if (self.history) line(@"Đã gọi", self.history);
             NSString *note = ccNote(self.number);
             if (note) line(@"Ghi chú", note);
+            [info addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:12.5] range:NSMakeRange(0, info.length)];
+            // Dòng chữ riêng luôn nằm cuối (sửa trong Cài đặt; để trống = ẩn)
+            id ft = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerText"), CALL_DOMAIN));
+            NSString *footer = [ft isKindOfClass:NSString.class] ? ft : @"iPhone 14 Pro Max 1TB - iOS 16.5 Jailbreak";
+            footer = [footer stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (footer.length) {
+                if (info.length) [info appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"]];
+                [info appendAttributedString:[[NSAttributedString alloc] initWithString:footer attributes:@{
+                    NSForegroundColorAttributeName: [UIColor colorWithRed:0.25 green:0.9 blue:0.85 alpha:1],
+                    NSFontAttributeName: [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold]}]];
+            }
             if (info.length) {
-                [info addAttributes:@{NSParagraphStyleAttributeName: ps, NSFontAttributeName: [UIFont systemFontOfSize:12.5]} range:NSMakeRange(0, info.length)];
+                [info addAttributes:@{NSParagraphStyleAttributeName: ps} range:NSMakeRange(0, info.length)];
                 self.infoLabel.attributedText = info;
                 self.infoLabel.hidden = NO;
                 CGFloat iw = cw - 28;

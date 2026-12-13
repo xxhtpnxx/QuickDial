@@ -46,8 +46,9 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 13;
+        case QDSecCall: return 17;
         case QDSecStorage: return 6;
+        case QDSecReset: return 3;
         default:         return 1;
     }
 }
@@ -318,6 +319,26 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 NSArray *d = sl[ip.row - 6];
                 return [self callSlider:d[0] key:d[1] def:[d[2] doubleValue] min:[d[3] doubleValue] max:[d[4] doubleValue]];
             }
+            if (ip.row == 14) return [self callSlider:@"Lề icon hai bên (căn giữa)" key:@"iconPad" def:14 min:4 max:40];
+            if (ip.row == 15) return [self callSlider:@"Khoảng cách giữa icon" key:@"iconGap" def:6 min:2 max:16];
+            if (ip.row == 16) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.textLabel.text = @"Căn giữa khung (đưa vị trí ngang về 0)";
+                cell.textLabel.textColor = UIColor.systemGreenColor;
+                cell.imageView.image = [UIImage systemImageNamed:@"align.horizontal.center"];
+                cell.imageView.tintColor = UIColor.systemGreenColor;
+                return cell;
+            }
+            if (ip.row == 13) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+                cell.textLabel.text = @"Dòng chữ cuối phần thông tin";
+                id ft = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerText"), CFSTR("com.tweak.quickdial.call")));
+                NSString *cur = [ft isKindOfClass:NSString.class] ? ft : @"iPhone 14 Pro Max 1TB - iOS 16.5 Jailbreak";
+                cell.detailTextLabel.text = cur.length ? cur : @"(đang ẩn)";
+                cell.detailTextLabel.textColor = [UIColor colorWithRed:0.25 green:0.9 blue:0.85 alpha:1];
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
             if (ip.row == 12) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.textLabel.text = @"Xem thử khung (6 giây)";
@@ -380,6 +401,26 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             cell.imageView.tintColor = UIColor.systemGreenColor;
             return cell;
         }
+        case QDSecReset:
+            if (ip.row < 2) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+                NSDictionary *sv = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"savedSettings"];
+                NSDate *d = sv[@"date"];
+                if (ip.row == 0) {
+                    cell.textLabel.text = @"Lưu cài đặt hiện tại";
+                    cell.imageView.image = [UIImage systemImageNamed:@"square.and.arrow.down"];
+                    cell.textLabel.textColor = cell.imageView.tintColor = UIColor.systemGreenColor;
+                    cell.detailTextLabel.text = @"Ghi nhớ toàn bộ cài đặt (bàn phím, khung cuộc gọi, chặn số…)";
+                } else {
+                    cell.textLabel.text = @"Khôi phục cài đặt đã lưu";
+                    cell.imageView.image = [UIImage systemImageNamed:@"arrow.uturn.backward"];
+                    cell.textLabel.textColor = cell.imageView.tintColor = d ? UIColor.systemTealColor : UIColor.secondaryLabelColor;
+                    cell.detailTextLabel.text = d ? [@"Đã lưu lúc " stringByAppendingString:[NSDateFormatter localizedStringFromDate:d dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]] : @"Chưa lưu lần nào";
+                }
+                cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+                return cell;
+            }
+            __attribute__((fallthrough));   // Đặt lại mặc định
         default: {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = @"Đặt lại mặc định";
@@ -395,6 +436,32 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];
+    } else if (ip.section == QDSecCall && ip.row == 16) {
+        CFPreferencesSetAppValue(CFSTR("cardX"), (__bridge CFNumberRef)@0, CFSTR("com.tweak.quickdial.call"));
+        CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
+        [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecCall] withRowAnimation:UITableViewRowAnimationNone];
+        QDFlash(self, @"Đã căn giữa khung. Khung mẫu hiện ở trên cùng để bạn xem.");
+    } else if (ip.section == QDSecCall && ip.row == 13) {
+        id ft = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("footerText"), CFSTR("com.tweak.quickdial.call")));
+        NSString *cur = [ft isKindOfClass:NSString.class] ? ft : @"iPhone 14 Pro Max 1TB - iOS 16.5 Jailbreak";
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Dòng chữ cuối" message:@"Luôn hiện ở cuối phần thông tin khi mở rộng khung cuộc gọi. Để trống = ẩn." preferredStyle:UIAlertControllerStyleAlert];
+        [a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.text = cur; t.clearButtonMode = UITextFieldViewModeAlways; }];
+        [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Mặc định" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            CFPreferencesSetAppValue(CFSTR("footerText"), NULL, CFSTR("com.tweak.quickdial.call"));
+            CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+            [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Lưu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            NSString *v = a.textFields.firstObject.text ?: @"";
+            CFPreferencesSetAppValue(CFSTR("footerText"), (__bridge CFStringRef)v, CFSTR("com.tweak.quickdial.call"));
+            CFPreferencesAppSynchronize(CFSTR("com.tweak.quickdial.call"));
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+            [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+        }]];
+        [self presentViewController:a animated:YES completion:nil];
     } else if (ip.section == QDSecCall && ip.row == 12) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.tweak.quickdial/card-preview"), NULL, NULL, true);
         QDFlash(self, @"Khung mẫu hiện ở trên cùng. Kéo các thanh để chỉnh, khung đổi ngay (tự tắt sau 6 giây không chỉnh).");
@@ -413,9 +480,49 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         if (ip.row == 0) [self doBackupFrom:[tv cellForRowAtIndexPath:ip]];
         else [self chooseRestoreFrom:[tv cellForRowAtIndexPath:ip]];
     } else if (ip.section == QDSecReset) {
-        QDSettingsReset();
-        [tv reloadData];
+        if (ip.row == 0) { [self saveCurrentSettings]; [tv reloadData]; QDFlash(self, @"Đã lưu cài đặt hiện tại."); }
+        else if (ip.row == 1) {
+            if (![self restoreSavedSettings]) QDFlash(self, @"Chưa có cài đặt nào được lưu.");
+            else { [tv reloadData]; QDFlash(self, @"Đã khôi phục cài đặt đã lưu."); }
+        } else { QDSettingsReset(); [tv reloadData]; }
     }
+}
+
+// Lưu / khôi phục ảnh chụp toàn bộ cài đặt: set.* của app + khung cuộc gọi + chặn số
+static NSArray<NSString *> *QDSharedDomains(void) { return @[@"com.tweak.quickdial.call", @"com.tweak.quickdial.block"]; }
+static NSDictionary *QDDomainDump(NSString *dom) {
+    CFStringRef d = (__bridge CFStringRef)dom;
+    CFPreferencesAppSynchronize(d);
+    NSArray *keys = CFBridgingRelease(CFPreferencesCopyKeyList(d, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+    if (!keys.count) return @{};
+    return CFBridgingRelease(CFPreferencesCopyMultiple((__bridge CFArrayRef)keys, d, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) ?: @{};
+}
+- (void)saveCurrentSettings {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSMutableDictionary *app = [NSMutableDictionary dictionary];
+    [ud.dictionaryRepresentation enumerateKeysAndObjectsUsingBlock:^(NSString *k, id v, BOOL *stop) { if ([k hasPrefix:@"set."]) app[k] = v; }];
+    NSMutableDictionary *doms = [NSMutableDictionary dictionary];
+    for (NSString *d in QDSharedDomains()) doms[d] = QDDomainDump(d);
+    [ud setObject:@{@"date": [NSDate date], @"app": app, @"domains": doms} forKey:@"savedSettings"];
+}
+- (BOOL)restoreSavedSettings {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSDictionary *sv = [ud dictionaryForKey:@"savedSettings"];
+    if (!sv) return NO;
+    for (NSString *k in ud.dictionaryRepresentation.allKeys) if ([k hasPrefix:@"set."]) [ud removeObjectForKey:k];
+    [sv[@"app"] enumerateKeysAndObjectsUsingBlock:^(NSString *k, id v, BOOL *stop) { [ud setObject:v forKey:k]; }];
+    [sv[@"domains"] enumerateKeysAndObjectsUsingBlock:^(NSString *dom, NSDictionary *vals, BOOL *stop) {
+        CFStringRef d = (__bridge CFStringRef)dom;
+        NSArray *old = CFBridgingRelease(CFPreferencesCopyKeyList(d, kCFPreferencesCurrentUser, kCFPreferencesAnyHost));
+        for (NSString *k in old) CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, d);
+        [vals enumerateKeysAndObjectsUsingBlock:^(NSString *k, id v, BOOL *s2) { CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)v, d); }];
+        CFPreferencesAppSynchronize(d);
+    }];
+    CFNotificationCenterRef c = CFNotificationCenterGetDarwinNotifyCenter();
+    CFNotificationCenterPostNotification(c, CFSTR("com.tweak.quickdial/card-changed"), NULL, NULL, true);
+    CFNotificationCenterPostNotification(c, CFSTR("com.tweak.quickdial/block-changed"), NULL, NULL, true);
+    [NSNotificationCenter.defaultCenter postNotificationName:QDSettingsChangedNotification object:nil];
+    return YES;
 }
 
 // Thanh kéo lưu vào com.tweak.quickdial.call, kéo tới đâu khung mẫu đổi theo tới đó
