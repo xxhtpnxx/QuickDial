@@ -66,6 +66,17 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.window.rootViewController = tabs;
     [self.window makeKeyAndVisible];
+    // REC đã nằm trong khung cuộc gọi → tắt viên REC lơ lửng của Ghi âm XS (1 lần; bật lại được trong Cài đặt)
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"crxsBadgeAutoOff"]) {
+        NSString *path = @"/var/mobile/Library/Preferences/com.htpn.crxs.plist";
+        NSMutableDictionary *d = [[NSDictionary dictionaryWithContentsOfFile:path] mutableCopy];
+        if (d) {
+            d[@"recBadge"] = @NO;
+            [d writeToFile:path atomically:YES];
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.htpn.crxs.prefs"), NULL, NULL, true);
+        }
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"crxsBadgeAutoOff"];
+    }
     // Khung cuộc gọi (SpringBoard) sửa nhãn / ghi chú → app tải lại
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, QDLabelsChangedFromSB,
                                     CFSTR("com.tweak.quickdial/labels-changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
