@@ -293,9 +293,14 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     UIView *tbox = [UIView new];
     tbox.layer.cornerRadius = 10; tbox.layer.cornerCurve = kCACornerCurveContinuous;
     tbox.layer.borderWidth = MAX(0.1, bw * 0.7); tbox.layer.borderColor = [c colorWithAlphaComponent:0.5].CGColor;
+    // Chữ xanh neon (theo màu viền), dòng 2 nhạt hơn
+    tbox.layer.borderColor = c.CGColor;
+    if (glow > 0) QDGlow(tbox.layer, c, 0.6 * glow, 5);
+    tbox.backgroundColor = bg;
     NSMutableArray *tl = [NSMutableArray array];
-    if (l1.length) [tl addObject:[self label:l1 size:15 weight:UIFontWeightSemibold color:[UIColor colorWithWhite:0.95 alpha:1]]];
-    if (l2.length) [tl addObject:[self label:l2 size:(l1.length ? 13 : 15) weight:(l1.length ? UIFontWeightRegular : UIFontWeightSemibold) color:(l1.length ? [UIColor colorWithWhite:0.68 alpha:1] : [UIColor colorWithWhite:0.95 alpha:1])]];
+    if (l1.length) [tl addObject:[self label:l1 size:15 weight:UIFontWeightSemibold color:c]];
+    if (l2.length) [tl addObject:[self label:l2 size:(l1.length ? 13 : 15) weight:(l1.length ? UIFontWeightMedium : UIFontWeightSemibold) color:(l1.length ? [c colorWithAlphaComponent:0.75] : c)]];
+    for (UILabel *x in tl) { x.layer.shadowColor = c.CGColor; x.layer.shadowOpacity = 0.9 * MAX(glow, 0.3); x.layer.shadowRadius = 4; x.layer.shadowOffset = CGSizeZero; }
     UIStackView *ts = [[UIStackView alloc] initWithArrangedSubviews:tl];
     ts.axis = UILayoutConstraintAxisVertical; ts.spacing = 1; ts.alignment = UIStackViewAlignmentCenter;
     ts.translatesAutoresizingMaskIntoConstraints = NO;
