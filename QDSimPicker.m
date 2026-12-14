@@ -359,9 +359,9 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
         [cb.topAnchor constraintEqualToAnchor:panel.bottomAnchor constant:12],
         [cb.centerXAnchor constraintEqualToAnchor:panel.centerXAnchor],
     ] mutableCopy];
-    // Dưới: nằm trên thanh tab (không đè chữ). Giữa: nổi giữa màn hình
+    // Dưới: đáy nút Huỷ ngang chữ thanh tab (như cũ). Giữa: nổi giữa màn hình
     if (simPos() == 1) [cs addObject:[panel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-30]];
-    else [cs addObject:[cb.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-64]];
+    else [cs addObject:[cb.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8]];
     if (round) {
         CGFloat s = simRoundSz();
         cb.layer.cornerRadius = s / 2;
