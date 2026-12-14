@@ -178,6 +178,7 @@ void QDDialWithSim(NSString *number, NSDictionary *sim) {
 @property (nonatomic, copy) NSString *number;
 @property (nonatomic, strong) NSArray<NSDictionary *> *sims;
 @property (nonatomic) BOOL preview;           // xem thử trong Cài đặt: không gọi
+@property (nonatomic) CGFloat tabIconY;       // tâm hàng icon thanh tab (toạ độ màn hình), 0 = không có
 @property (nonatomic, strong) UIView *panel, *cancel, *dim;
 @end
 
@@ -361,6 +362,7 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     ] mutableCopy];
     // Dưới: đáy nút Huỷ ngang chữ thanh tab (như cũ). Giữa: nổi giữa màn hình
     if (simPos() == 1) [cs addObject:[panel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-30]];
+    else if (self.tabIconY > 0) [cs addObject:[cb.centerYAnchor constraintEqualToAnchor:self.view.topAnchor constant:self.tabIconY]];
     else [cs addObject:[cb.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8]];
     if (round) {
         CGFloat s = simRoundSz();
@@ -424,10 +426,26 @@ static UIViewController *QDSimTopVC(void) {
     return vc;
 }
 
+// Tâm hàng icon thanh tab: nút Huỷ căn thẳng hàng này
+static CGFloat QDSimTabIconY(UIViewController *top) {
+    UITabBarController *tc = [top isKindOfClass:UITabBarController.class] ? (UITabBarController *)top : top.tabBarController;
+    if (!tc) for (UIViewController *v = top; v; v = v.presentingViewController) if ((tc = v.tabBarController ?: ([v isKindOfClass:UITabBarController.class] ? (UITabBarController *)v : nil))) break;
+    UITabBar *bar = tc.tabBar;
+    if (!bar || bar.hidden || !bar.window) return 0;
+    for (UIView *b in bar.subviews) {
+        if (![NSStringFromClass(b.class) containsString:@"TabBarButton"]) continue;
+        for (UIView *x in b.subviews)
+            if ([x isKindOfClass:UIImageView.class] && x.bounds.size.height > 8)
+                return [x convertPoint:CGPointMake(CGRectGetMidX(x.bounds), CGRectGetMidY(x.bounds)) toView:nil].y;
+    }
+    return [bar convertPoint:CGPointMake(0, 4 + 15) toView:nil].y;   // dự phòng: icon ~30pt sát mép trên
+}
+
 static void QDSimShow(NSString *number, NSArray *sims, BOOL preview) {
     QDSimPickerVC *p = [QDSimPickerVC new];
     p.number = number; p.sims = sims; p.preview = preview;
     UIViewController *top = QDSimTopVC();
+    p.tabIconY = QDSimTabIconY(top);
     if (!top) { if (!preview) QDDialPlain(number); return; }
     [top presentViewController:p animated:NO completion:nil];
 }
