@@ -514,6 +514,11 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (voip && ([pid containsString:@"facetime"] || [pid containsString:@"FaceTime"])) return;   // FaceTime: để iOS lo
 
     if (status == 6 || status == 5) {
+        if ([uid isEqualToString:self.uid])
+            QDLog(@"kết thúc status=%d out=%d lý do=%@ endedReason=%@ sender=%@ sau %.1fs nối=%d",
+                  status, outgoing, ccKV(call, @"disconnectedReason"), ccKV(call, @"endedReason"),
+                  ccKV(ccKV(call, @"localSenderIdentity"), @"localizedShortName"),
+                  self.connectDate ? -self.connectDate.timeIntervalSinceNow : 0, self.everConnected);
         if ([uid isEqualToString:self.uid]) [self callEnded];
         return;
     }

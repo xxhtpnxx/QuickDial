@@ -145,11 +145,11 @@ void QDDialWithSim(NSString *number, NSDictionary *sim) {
             void (^cb)(id) = ^(id err) {
                 QDSimLog(@"launchAppForDialRequest -> %@", err ?: @"ok");
                 if (!err) return;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    SEL dial = NSSelectorFromString(@"dialWithRequest:");
-                    id call = [center respondsToSelector:dial] ? ((id (*)(id, SEL, id))objc_msgSend)(center, dial, req) : nil;
-                    QDSimLog(@"dialWithRequest -> %@", call ? @"ok" : @"rỗng");
-                    if (!call) QDDialPlain(n);
+                // Chỉ gọi lại kiểu thường khi chắc chắn chưa có cuộc gọi nào (tránh 2 cuộc gọi đè nhau)
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    NSArray *calls = QDKV(center, @"currentCalls");
+                    QDSimLog(@"sau lỗi: đang có %lu cuộc gọi", (unsigned long)calls.count);
+                    if (!calls.count) QDDialPlain(n);
                 });
             };
             ((void (*)(id, SEL, id, id))objc_msgSend)(center, launch, req, cb);
