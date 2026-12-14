@@ -800,6 +800,29 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     CGRect b = UIScreen.mainScreen.bounds;
     CGFloat top = self.window.safeAreaInsets.top; if (top < 20) top = 59;
     CGFloat bot = self.window.safeAreaInsets.bottom; if (bot < 10) bot = 34;
+    BOOL island = (NSInteger)cfgNum(@"miniStyle", 0, 0, 1) == 0;   // 0 = gộp vào đảo, 1 = nút tròn xanh
+    UIButton *bb = self.bubble;
+    if (island) {
+        // Vùng chạm trong suốt phủ lên Dynamic Island: không hiện gì, chạm đảo là mở lại khung
+        bb.transform = CGAffineTransformIdentity;
+        bb.frame = CGRectMake(round(b.size.width / 2 - 130), 0, 260, MAX(54, top - 4));
+        bb.backgroundColor = UIColor.clearColor;
+        [bb setImage:nil forState:UIControlStateNormal];
+        bb.layer.shadowOpacity = 0;
+        bb.layer.cornerRadius = 0;
+        self.minimized = YES;
+        bb.hidden = NO;
+        [UIView animateWithDuration:0.25 animations:^{ self.card.alpha = 0; }
+                         completion:^(BOOL d) { self.card.transform = CGAffineTransformIdentity; }];
+        self.card.userInteractionEnabled = NO;
+        self.panel.hidden = YES; self.expanded = NO;
+        return;
+    }
+    bb.frame = CGRectMake(0, 0, 46, 46);
+    bb.layer.cornerRadius = 23;
+    bb.backgroundColor = UIColor.systemGreenColor;
+    [bb setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    bb.layer.shadowOpacity = 0.8;
     self.bubble.center = CGPointMake(b.size.width - 36, self.bubbleBottom ? b.size.height - bot - 70 : top + 70);
     self.minimized = YES;
     self.bubble.hidden = NO;
