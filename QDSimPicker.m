@@ -624,8 +624,9 @@ void QDSimPresent(NSString *number) {
     }
 }
 
-- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:(self.pickingColor2 ? @"set.simColor2" : @"set.simColor") value:QDBGHexFromColor(vc.selectedColor)]; [self.tableView reloadData]; }
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self colorPickerViewControllerDidSelectColor:vc]; }
+- (void)saveColor:(UIColorPickerViewController *)vc { [self set:(self.pickingColor2 ? @"set.simColor2" : @"set.simColor") value:QDBGHexFromColor(vc.selectedColor)]; [self.tableView reloadData]; }
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self saveColor:vc]; }
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self saveColor:vc]; }
 
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
     UIImage *im = info[UIImagePickerControllerOriginalImage];
