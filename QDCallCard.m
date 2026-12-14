@@ -196,7 +196,16 @@ static NSString *ccHistoryName(NSString *addr) {
     sqlite3_close(db);
     return ccLooksLikeID(out) ? nil : out;
 }
+// Bỏ ký tự ẩn (đánh dấu hướng chữ, khoảng trắng không ngắt…) mà Zalo hay chèn quanh số
+static NSString *ccClean(NSString *x) {
+    if (![x isKindOfClass:NSString.class]) return nil;
+    static NSRegularExpression *re;
+    if (!re) re = [NSRegularExpression regularExpressionWithPattern:@"[\\x{00A0}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{2069}\\x{FEFF}\\p{Cc}]" options:0 error:nil];
+    NSString *y = [re stringByReplacingMatchesInString:x options:0 range:NSMakeRange(0, x.length) withTemplate:@""];
+    return [y stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
 static BOOL ccLooksLikePhone(NSString *x) {
+    x = ccClean(x);
     if (![x isKindOfClass:NSString.class]) return NO;
     NSCharacterSet *ok = [NSCharacterSet characterSetWithCharactersInString:@"+0123456789 .-()"];
     if ([x rangeOfCharacterFromSet:ok.invertedSet].location != NSNotFound) return NO;
@@ -204,11 +213,14 @@ static BOOL ccLooksLikePhone(NSString *x) {
     return d >= 8;
 }
 static NSString *ccVoipName(id call, NSString *raw) {
+    raw = ccClean(raw);
     NSString *phone = ccLooksLikePhone(raw) ? raw : nil;
     NSString *best = nil;
     for (NSString *k in @[@"callerNameFromNetwork", @"localizedCallerName", @"name", @"displayName"]) {
         NSString *v = nil;
         @try { v = [call valueForKey:k]; } @catch (NSException *e) {}
+        v = ccClean(v);
+        QDLog(@"voip: %@ = '%@'", k, v);
         if (![v isKindOfClass:NSString.class] || !v.length) continue;
         if (ccLooksLikePhone(v)) { if (!phone) phone = v; continue; }   // Zalo hay gửi số "+849..." làm tên
         if ([v isEqualToString:raw] || ccLooksLikeID(v)) continue;
