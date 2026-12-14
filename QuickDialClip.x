@@ -203,6 +203,7 @@ static void qdHookIsland(void) {
     free(list);
 }
 extern void QDCallCardApplyOverlay(UIViewController *vc);
+extern void QDCallCardOverlayWillAppear(void);
 
 // Màn hình cuộc gọi đầy đủ của iOS (khoá máy / cuộc gọi đến) -> ẩn, chỉ còn khung Phone Magic
 extern BOOL QDCallCardWindowIsHiddenOverlay(UIWindow *w);
@@ -249,7 +250,7 @@ extern void QDCallCardAddSession(id s);
 %end
 
 %hook SBInCallTransientOverlayViewController
-- (void)viewWillAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
+- (void)viewWillAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); QDCallCardOverlayWillAppear(); }
 - (void)viewDidAppear:(BOOL)a { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
 - (void)viewDidLayoutSubviews { %orig; QDCallCardApplyOverlay((UIViewController *)self); }
 %end

@@ -834,6 +834,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.card.userInteractionEnabled = NO;
 }
 - (void)restoreFromBubble {
+    self.dismissedFull = NO; self.overlaySince = nil;   // màn hình gọi iOS bật lên (do chạm đảo) -> tự đóng lại cho vuốt 1 lần
     self.minimized = NO;
     self.bubble.hidden = YES;
     self.card.userInteractionEnabled = YES;
@@ -1765,4 +1766,12 @@ void QDCallCardDismissOverlay(void) {
 BOOL QDCallCardBlockIsland(void) {
     QDCallCard *c = QDCallCard.shared;
     return c.uid != nil && !c.preview && !c.forceFull && cfgBool(@"card", YES) && cfgBool(@"noIsland", NO);
+}
+
+// Chạm Dynamic Island khi khung đang ẩn: iOS mở màn hình gọi -> hiện lại khung Phone Magic thay vào đó
+void QDCallCardOverlayWillAppear(void) {
+    QDCallCard *c = QDCallCard.shared;
+    if (!c.uid || !c.minimized) return;
+    QDLog(@"đảo: màn hình gọi bật lên khi khung đang ẩn -> hiện lại khung");
+    dispatch_async(dispatch_get_main_queue(), ^{ [c restoreFromBubble]; });
 }
