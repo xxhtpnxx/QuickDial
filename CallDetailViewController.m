@@ -2,6 +2,7 @@
 
 #import "QDBackground.h"
 #import "CallDetailViewController.h"
+#import "QDContactsUI.h"
 #import "QDStore.h"
 #import "PhoneUtils.h"
 #import "QDRecordings.h"
@@ -218,17 +219,15 @@ static const NSInteger kSecInfo = 1;
 // Màn hình chuẩn iOS: "Tạo liên hệ mới" / "Thêm vào liên hệ hiện có", số đã điền sẵn
 - (void)addToContacts {
     NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
-    CNMutableContact *c = [CNMutableContact new];
-    c.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile
-                                                        value:[CNPhoneNumber phoneNumberWithStringValue:n]]];
-    NSString *tag = QDLabelFor(n);
-    if (tag) c.note = tag;
-    CNContactViewController *vc = [CNContactViewController viewControllerForUnknownContact:c];
-    vc.contactStore = [CNContactStore new];
-    vc.allowsActions = NO;
-    vc.delegate = self;
-    vc.title = @"Thêm vào danh bạ";
-    [self.navigationController pushViewController:vc animated:YES];
+    __weak typeof(self) ws = self;
+    QDPresentNewContact(self, n, QDLabelFor(n), ^(BOOL saved) {
+        if (!saved) return;
+        [[QDStore shared] reloadWithCompletion:^{
+            NSString *nm = [[QDStore shared] nameForNumber:ws.number];
+            if (nm.length) ws.name = nm;
+            [ws buildRows]; [ws buildHeader]; [ws.tableView reloadData];
+        }];
+    });
 }
 
 // Mở liên hệ đã lưu ở chế độ sửa

@@ -2,6 +2,7 @@
 
 #import "QDBackground.h"
 #import "RecentsViewController.h"
+#import "QDContactsUI.h"
 #import "QDStore.h"
 #import "QDRecordings.h"
 #import "PhoneUtils.h"
@@ -1377,11 +1378,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
                                                         preferredStyle:UIAlertControllerStyleActionSheet];
     [a addAction:[UIAlertAction actionWithTitle:@"Chọn từ danh bạ" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         self.pickingSlot = i;
-        CNContactPickerViewController *p = [CNContactPickerViewController new];
-        p.delegate = self;
-        p.displayedPropertyKeys = @[CNContactPhoneNumbersKey];
-        p.predicateForEnablingContact = [NSPredicate predicateWithFormat:@"phoneNumbers.@count > 0"];
-        [self presentViewController:p animated:YES completion:nil];
+        QDPickContactNumber(self, ^(NSString *name, NSString *number) { [self addFavoriteName:name number:number atSlot:i]; });
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Tự gõ số…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         UIAlertController *input = [UIAlertController alertControllerWithTitle:@"Thêm số" message:nil preferredStyle:UIAlertControllerStyleAlert];

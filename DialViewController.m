@@ -2,6 +2,7 @@
 
 #import "QDBackground.h"
 #import "DialViewController.h"
+#import "QDContactsUI.h"
 #import "PhoneUtils.h"
 #import "QDSettings.h"
 #import "QDStore.h"
@@ -880,20 +881,10 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)sideSave {
     if (![self needNumber]) return;
-    CNMutableContact *ct = [CNMutableContact new];
-    ct.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile
-                                                         value:[CNPhoneNumber phoneNumberWithStringValue:QDNormalizeVN(self.currentNumber)]]];
-    NSString *tag = QDLabelFor(self.currentNumber);
-    if (tag) ct.givenName = tag;
-    CNContactViewController *vc = [CNContactViewController viewControllerForUnknownContact:ct];
-    vc.contactStore = self.store ?: [CNContactStore new];
-    vc.allowsActions = NO;
-    vc.delegate = self;
-    vc.title = @"Thêm vào danh bạ";
-    vc.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(closePresented)];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [self presentViewController:nav animated:YES completion:nil];
+    __weak typeof(self) ws = self;
+    QDPresentNewContact(self, QDNormalizeVN(self.currentNumber), QDLabelFor(self.currentNumber), ^(BOOL saved) {
+        if (saved) [[QDStore shared] reloadWithCompletion:^{ [ws refresh]; [ws refreshRecents]; }];
+    });
 }
 
 - (void)contactViewController:(CNContactViewController *)vc didCompleteWithContact:(CNContact *)contact {
@@ -954,13 +945,8 @@ static NSString *QDInitials(NSString *name) {
 }
 
 - (void)pickContact {
-    CNContactPickerViewController *p = [CNContactPickerViewController new];
-    p.delegate = self;
-    p.displayedPropertyKeys = @[CNContactPhoneNumbersKey];
-    p.predicateForEnablingContact = [NSPredicate predicateWithFormat:@"phoneNumbers.@count > 0"];
-    p.predicateForSelectionOfContact = [NSPredicate predicateWithFormat:@"phoneNumbers.@count == 1"];   // 1 số: chọn luôn; nhiều số: chọn số
-    p.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    [self presentViewController:p animated:YES completion:nil];
+    __weak typeof(self) ws = self;
+    QDPickContactNumber(self, ^(NSString *name, NSString *number) { [ws fillFromContactNumber:number]; });
 }
 
 - (void)fillFromContactNumber:(NSString *)raw {
