@@ -38,6 +38,9 @@ static CGFloat simBorder(void) { return MAX(0.1, MIN(3, simNum(@"set.simBorder",
 static CGFloat simGlow(void) { return MAX(0, MIN(100, simNum(@"set.simGlow", 70))) / 100.0; }
 static NSInteger simBtnStyle(void) { return (NSInteger)simNum(@"set.simBtn", 0); }          // 0 viên thuốc, 1 tròn
 static CGFloat simPillW(void) { return MAX(25, MIN(100, simNum(@"set.simPillW", 38))); }    // % bề ngang bảng
+static CGFloat simWidth(void) { return MAX(50, MIN(100, simNum(@"set.simWidth", 65))); }   // % bề ngang màn hình
+static NSInteger simPos(void) { return (NSInteger)simNum(@"set.simPos", 0); }               // 0 dưới, 1 giữa
+static CGFloat simK(void) { return 0.36 + 0.64 * simWidth() / 100.0; }                      // hệ số co icon/chữ
 static CGFloat simRoundSz(void) { return MAX(40, MIN(80, simNum(@"set.simRoundSz", 54))); } // pt
 static NSString *simLine(NSInteger i) {
     id v = simGet(i == 1 ? @"set.simLine1" : @"set.simLine2");
@@ -204,6 +207,7 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
 }
 
 - (UIView *)simBox:(NSDictionary *)sim index:(NSInteger)i suggested:(BOOL)sug color:(UIColor *)c bw:(CGFloat)bw glow:(CGFloat)glow {
+    CGFloat k = simK(), isz = round(56 * k);
     UIControl *box = [UIControl new];
     box.layer.cornerRadius = 12; box.layer.cornerCurve = kCACornerCurveContinuous;
     box.layer.borderWidth = bw;
@@ -214,7 +218,7 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     [box addTarget:self action:@selector(simDown:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
     [box addTarget:self action:@selector(simUp:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
 
-    UILabel *car = [self label:sim[@"carrier"] size:15 weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.92 alpha:1]];
+    UILabel *car = [self label:sim[@"carrier"] size:15 * k weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.92 alpha:1]];
 
     UIView *dot = [UIView new];
     dot.backgroundColor = sug ? c : UIColor.systemGrayColor;
@@ -224,38 +228,38 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     if (sug) QDGlow(dot.layer, c, 0.9, 3);
     UIImageView *iv = [[UIImageView alloc] initWithImage:simImage(MIN(2, i + 1))];
     iv.contentMode = UIViewContentModeScaleAspectFill;
-    iv.clipsToBounds = YES; iv.layer.cornerRadius = 12; iv.layer.cornerCurve = kCACornerCurveContinuous;
-    [iv.widthAnchor constraintEqualToConstant:56].active = YES;
-    [iv.heightAnchor constraintEqualToConstant:56].active = YES;
+    iv.clipsToBounds = YES; iv.layer.cornerRadius = isz * 0.22; iv.layer.cornerCurve = kCACornerCurveContinuous;
+    [iv.widthAnchor constraintEqualToConstant:isz].active = YES;
+    [iv.heightAnchor constraintEqualToConstant:isz].active = YES;
     UIView *ivWrap = [UIView new];   // bóng sáng không bị clipsToBounds cắt
     ivWrap.translatesAutoresizingMaskIntoConstraints = NO;
     iv.translatesAutoresizingMaskIntoConstraints = NO;
     [ivWrap addSubview:iv];
     [NSLayoutConstraint activateConstraints:@[[iv.leadingAnchor constraintEqualToAnchor:ivWrap.leadingAnchor], [iv.trailingAnchor constraintEqualToAnchor:ivWrap.trailingAnchor],
                                               [iv.topAnchor constraintEqualToAnchor:ivWrap.topAnchor], [iv.bottomAnchor constraintEqualToAnchor:ivWrap.bottomAnchor]]];
-    if (sug && glow > 0) { ivWrap.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 56, 56) cornerRadius:12].CGPath; QDGlow(ivWrap.layer, c, 0.9 * glow, 8); }
+    if (sug && glow > 0) { ivWrap.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, isz, isz) cornerRadius:isz * 0.22].CGPath; QDGlow(ivWrap.layer, c, 0.9 * glow, 8); }
     UIView *sp = [UIView new];
     [sp.widthAnchor constraintEqualToConstant:7].active = YES;
     UIStackView *mid = [[UIStackView alloc] initWithArrangedSubviews:@[dot, ivWrap, sp]];
-    mid.spacing = 9; mid.alignment = UIStackViewAlignmentCenter;
+    mid.spacing = 9 * k; mid.alignment = UIStackViewAlignmentCenter;
 
     NSString *shortName = [sim[@"short"] length] ? sim[@"short"] : (i == 0 ? @"1" : @"2");
-    UILabel *badge = [self label:[NSString stringWithFormat:@" %@ ", [shortName substringToIndex:MIN((NSUInteger)2, shortName.length)]] size:10 weight:UIFontWeightHeavy color:UIColor.whiteColor];
+    UILabel *badge = [self label:[NSString stringWithFormat:@" %@ ", [shortName substringToIndex:MIN((NSUInteger)2, shortName.length)]] size:MAX(8, 10 * k) weight:UIFontWeightHeavy color:UIColor.whiteColor];
     badge.backgroundColor = i == 0 ? UIColor.systemBlueColor : UIColor.systemPinkColor;
     badge.layer.cornerRadius = 3; badge.clipsToBounds = YES;
     NSString *num = sim[@"number"] ? QDFormatNumber(sim[@"number"]) : (sim[@"name"] ?: @"");
-    UILabel *nl = [self label:num size:12.5 weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.8 alpha:1]];
+    UILabel *nl = [self label:num size:MAX(9.5, 12.5 * k) weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.8 alpha:1]];
     UIStackView *bot = [[UIStackView alloc] initWithArrangedSubviews:@[badge, nl]];
     bot.spacing = 5; bot.alignment = UIStackViewAlignmentCenter;
 
     UIStackView *v = [[UIStackView alloc] initWithArrangedSubviews:@[car, mid, bot]];
-    v.axis = UILayoutConstraintAxisVertical; v.alignment = UIStackViewAlignmentCenter; v.spacing = 9;
+    v.axis = UILayoutConstraintAxisVertical; v.alignment = UIStackViewAlignmentCenter; v.spacing = 9 * k;
     v.userInteractionEnabled = NO;
     v.translatesAutoresizingMaskIntoConstraints = NO;
     [box addSubview:v];
     [NSLayoutConstraint activateConstraints:@[
-        [v.topAnchor constraintEqualToAnchor:box.topAnchor constant:12],
-        [v.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-13],
+        [v.topAnchor constraintEqualToAnchor:box.topAnchor constant:12 * k],
+        [v.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-13 * k],
         [v.leadingAnchor constraintGreaterThanOrEqualToAnchor:box.leadingAnchor constant:4],
         [v.trailingAnchor constraintLessThanOrEqualToAnchor:box.trailingAnchor constant:-4],
         [v.centerXAnchor constraintEqualToAnchor:box.centerXAnchor],
@@ -299,9 +303,9 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     if (glow > 0) QDGlow(tbox.layer, c, 0.6 * glow, 5);
     tbox.backgroundColor = bg;
     NSMutableArray *tl = [NSMutableArray array];
-    if (l1.length) [tl addObject:[self label:l1 size:15 weight:UIFontWeightSemibold color:c]];
+    if (l1.length) [tl addObject:[self label:l1 size:MAX(11, 15 * simK()) weight:UIFontWeightSemibold color:c]];
     UIColor *c2 = simColor2();
-    if (l2.length) [tl addObject:[self label:l2 size:(l1.length ? 13 : 15) weight:UIFontWeightSemibold color:(l1.length ? c2 : c)]];
+    if (l2.length) [tl addObject:[self label:l2 size:MAX(10, (l1.length ? 13 : 15) * simK()) weight:UIFontWeightSemibold color:(l1.length ? c2 : c)]];
     for (UILabel *x in tl) { x.layer.shadowColor = x.textColor.CGColor; x.layer.shadowOpacity = 0.9 * MAX(glow, 0.3); x.layer.shadowRadius = 4; x.layer.shadowOffset = CGSizeZero; }
     UIStackView *ts = [[UIStackView alloc] initWithArrangedSubviews:tl];
     ts.axis = UILayoutConstraintAxisVertical; ts.spacing = 1; ts.alignment = UIStackViewAlignmentCenter;
@@ -350,12 +354,14 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSMutableArray *cs = [@[
-        [panel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:10],
-        [panel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-10],
+        [panel.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [panel.widthAnchor constraintEqualToAnchor:safe.widthAnchor multiplier:simWidth() / 100.0 constant:-20 * simWidth() / 100.0],
         [cb.topAnchor constraintEqualToAnchor:panel.bottomAnchor constant:12],
         [cb.centerXAnchor constraintEqualToAnchor:panel.centerXAnchor],
-        [cb.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
     ] mutableCopy];
+    // Dưới: nằm trên thanh tab (không đè chữ). Giữa: nổi giữa màn hình
+    if (simPos() == 1) [cs addObject:[panel.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-30]];
+    else [cs addObject:[cb.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-64]];
     if (round) {
         CGFloat s = simRoundSz();
         cb.layer.cornerRadius = s / 2;
@@ -363,7 +369,10 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
         [cs addObject:[cb.heightAnchor constraintEqualToConstant:s]];
     } else {
         cb.layer.cornerRadius = 16; cb.layer.cornerCurve = kCACornerCurveContinuous;
-        [cs addObject:[cb.widthAnchor constraintEqualToAnchor:panel.widthAnchor multiplier:simPillW() / 100.0]];
+        NSLayoutConstraint *pw = [cb.widthAnchor constraintEqualToAnchor:panel.widthAnchor multiplier:simPillW() / 100.0];
+        pw.priority = UILayoutPriorityDefaultHigh;
+        [cs addObject:pw];
+        [cs addObject:[cb.widthAnchor constraintGreaterThanOrEqualToConstant:76]];
         [cs addObject:[cb.heightAnchor constraintEqualToConstant:48]];
     }
     [NSLayoutConstraint activateConstraints:cs];
@@ -373,6 +382,7 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     [super viewWillAppear:animated];
     [self.view layoutIfNeeded];
     CGFloat dy = self.view.bounds.size.height - self.panel.frame.origin.y;
+    if (simPos() == 1) dy = 40;
     self.panel.transform = self.cancel.transform = CGAffineTransformMakeTranslation(0, dy);
     [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.4 options:0 animations:^{
         self.panel.transform = self.cancel.transform = CGAffineTransformIdentity;
@@ -449,10 +459,10 @@ void QDSimPresent(NSString *number) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? 2 : (s == 1 ? 3 : (s == 2 ? 6 : 3));
+    return s == 0 ? 2 : (s == 1 ? 3 : (s == 2 ? 8 : 3));
 }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    return @[@"", @"Dòng chữ trên bảng", @"Viền & nút Huỷ", @"Ảnh SIM"][s];
+    return @[@"", @"Dòng chữ trên bảng", @"Viền, kích thước & nút Huỷ", @"Ảnh SIM"][s];
 }
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if (s == 0) {
@@ -557,6 +567,35 @@ void QDSimPresent(NSString *number) {
                 } done:^(float x) { [self set:(round_ ? @"set.simRoundSz" : @"set.simPillW") value:@(round(x))]; }];
                 break;
             }
+            case 5: {
+                cell.textLabel.text = [NSString stringWithFormat:@"Độ rộng bảng · %.0f%%", simWidth()];
+                cell.accessoryView = [self slider:50 max:100 value:simWidth() changed:^(float x) {
+                    wc.textLabel.text = [NSString stringWithFormat:@"Độ rộng bảng · %.0f%%", round(x)];
+                } done:^(float x) { [self set:@"set.simWidth" value:@(round(x))]; }];
+                break;
+            }
+            case 6: {
+                cell.textLabel.text = @"Vị trí bảng";
+                NSArray *names = @[@"Phía dưới", @"Giữa màn hình"];
+                NSInteger cur = MAX(0, MIN(1, simPos()));
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < 2; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        [self set:@"set.simPos" value:@(k)];
+                        [tv reloadSections:[NSIndexSet indexSetWithIndex:2] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.tintColor = simColor();
+                b.menu = [UIMenu menuWithTitle:@"Vị trí bảng" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                break;
+            }
             default:
                 cell.textLabel.text = @"Dùng lại kiểu mặc định";
                 cell.textLabel.textColor = UIColor.systemRedColor;
@@ -608,8 +647,8 @@ void QDSimPresent(NSString *number) {
         UIColorPickerViewController *cp = [UIColorPickerViewController new];
         cp.delegate = self; cp.supportsAlpha = NO; cp.selectedColor = simColor();
         [self presentViewController:cp animated:YES completion:nil];
-    } else if (s == 2 && r == 5) {
-        for (NSString *k in @[@"set.simColor", @"set.simColor2", @"set.simBorder", @"set.simGlow", @"set.simBtn", @"set.simPillW", @"set.simRoundSz"]) [self set:k value:nil];
+    } else if (s == 2 && r == 7) {
+        for (NSString *k in @[@"set.simColor", @"set.simColor2", @"set.simBorder", @"set.simGlow", @"set.simBtn", @"set.simPillW", @"set.simRoundSz", @"set.simWidth", @"set.simPos"]) [self set:k value:nil];
         [tv reloadData];
     } else if (s == 3 && r < 2) {
         self.pickingSim = r + 1;
