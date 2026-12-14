@@ -1,4 +1,5 @@
 #import "PhoneUtils.h"
+#import "QDSimPicker.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
@@ -66,6 +67,12 @@ NSString *QDFormatNumber(NSString *s) {
 }
 
 void QDDial(NSString *number) {
+    // Máy 2 SIM: hiện bảng chọn SIM trước (tắt được trong Cài đặt)
+    if (QDSimShouldAsk(number)) { QDSimPresent(number); return; }
+    QDDialPlain(number);
+}
+
+void QDDialPlain(NSString *number) {
     NSString *enc = [[number stringByReplacingOccurrencesOfString:@"#" withString:@"%23"]
                      stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
     NSURL *url = [NSURL URLWithString:[@"tel:" stringByAppendingString:enc]];

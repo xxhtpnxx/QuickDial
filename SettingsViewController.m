@@ -2,6 +2,7 @@
 
 #import "QDBackground.h"
 #import "SettingsViewController.h"
+#import "QDSimPicker.h"
 #import "QDSettings.h"
 #import "QDBackup.h"
 #import "QDBlock.h"
@@ -935,6 +936,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
         _items = @[
             @[@"Khung cuộc gọi", @"phone.bubble.left.fill", @0x34C759, [NSIndexSet indexSetWithIndex:QDSecCall]],
             @[@"Chặn cuộc gọi", @"hand.raised.fill", @0xFF3B30, NSNull.null],
+            @[@"Chọn SIM khi gọi", @"simcard.2.fill", @0x2DD4BF, @"sim"],
             @[@"Bàn phím & bộ phím", @"circle.grid.3x3.fill", @0xAF52DE, keys],
             @[@"Số gần đây & tìm kiếm", @"clock.fill", @0xFF9500, rec],
             @[@"Bố cục & thanh tab dưới", @"rectangle.3.group.fill", @0x007AFF, [NSIndexSet indexSetWithIndex:QDSecLayout]],
@@ -1074,7 +1076,9 @@ static UIColor *qdHex(NSInteger h) { return [UIColor colorWithRed:((h >> 16) & 2
     if (ip.section != 1) return;
     NSArray *it = _items[ip.row];
     UIViewController *vc;
-    if ([it[3] isEqual:@"bg"]) {
+    if ([it[3] isEqual:@"sim"]) {
+        vc = [QDSimSettingsVC new];
+    } else if ([it[3] isEqual:@"bg"]) {
         QDBGSettingsVC *b = [[QDBGSettingsVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
         b.target = @"app";
         vc = b;
