@@ -33,6 +33,7 @@ static id simGet(NSString *k) { return [UD() objectForKey:k]; }
 static double simNum(NSString *k, double d) { id v = simGet(k); return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : d; }
 static BOOL simAskOn(void) { id v = simGet(@"set.simAsk"); return v ? [v boolValue] : YES; }
 static UIColor *simColor(void) { return QDBGColorFromHex(simGet(@"set.simColor"), [UIColor colorWithRed:0x2D / 255.0 green:0xD4 / 255.0 blue:0xBF / 255.0 alpha:1]); }
+static UIColor *simColor2(void) { return QDBGColorFromHex(simGet(@"set.simColor2"), [UIColor colorWithRed:1 green:0.23 blue:0.19 alpha:1]); }
 static CGFloat simBorder(void) { return MAX(0.1, MIN(3, simNum(@"set.simBorder", 1.5))); }
 static CGFloat simGlow(void) { return MAX(0, MIN(100, simNum(@"set.simGlow", 70))) / 100.0; }
 static NSInteger simBtnStyle(void) { return (NSInteger)simNum(@"set.simBtn", 0); }          // 0 viên thuốc, 1 tròn
@@ -299,8 +300,9 @@ static void QDGlow(CALayer *l, UIColor *c, CGFloat strength, CGFloat radius) {
     tbox.backgroundColor = bg;
     NSMutableArray *tl = [NSMutableArray array];
     if (l1.length) [tl addObject:[self label:l1 size:15 weight:UIFontWeightSemibold color:c]];
-    if (l2.length) [tl addObject:[self label:l2 size:(l1.length ? 13 : 15) weight:(l1.length ? UIFontWeightMedium : UIFontWeightSemibold) color:(l1.length ? [c colorWithAlphaComponent:0.75] : c)]];
-    for (UILabel *x in tl) { x.layer.shadowColor = c.CGColor; x.layer.shadowOpacity = 0.9 * MAX(glow, 0.3); x.layer.shadowRadius = 4; x.layer.shadowOffset = CGSizeZero; }
+    UIColor *c2 = simColor2();
+    if (l2.length) [tl addObject:[self label:l2 size:(l1.length ? 13 : 15) weight:UIFontWeightSemibold color:(l1.length ? c2 : c)]];
+    for (UILabel *x in tl) { x.layer.shadowColor = x.textColor.CGColor; x.layer.shadowOpacity = 0.9 * MAX(glow, 0.3); x.layer.shadowRadius = 4; x.layer.shadowOffset = CGSizeZero; }
     UIStackView *ts = [[UIStackView alloc] initWithArrangedSubviews:tl];
     ts.axis = UILayoutConstraintAxisVertical; ts.spacing = 1; ts.alignment = UIStackViewAlignmentCenter;
     ts.translatesAutoresizingMaskIntoConstraints = NO;
@@ -430,6 +432,7 @@ void QDSimPresent(NSString *number) {
 
 @interface QDSimSettingsVC () <UIColorPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic) NSInteger pickingSim;
+@property (nonatomic) BOOL pickingColor2;
 @end
 
 @implementation QDSimSettingsVC
@@ -446,7 +449,7 @@ void QDSimPresent(NSString *number) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? 2 : (s == 1 ? 2 : (s == 2 ? 6 : 3));
+    return s == 0 ? 2 : (s == 1 ? 3 : (s == 2 ? 6 : 3));
 }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
     return @[@"", @"Dòng chữ trên bảng", @"Viền & nút Huỷ", @"Ảnh SIM"][s];
@@ -459,7 +462,7 @@ void QDSimPresent(NSString *number) {
         for (NSDictionary *d in sims) [a addObject:[NSString stringWithFormat:@"%@ %@%@", d[@"short"] ?: @"", d[@"carrier"], d[@"number"] ? [@" · " stringByAppendingString:d[@"number"]] : @""]];
         return [@"Đang có: " stringByAppendingString:[a componentsJoinedByString:@" | "]];
     }
-    if (s == 1) return @"Để trống Dòng 2 = chỉ 1 dòng. Để trống cả 2 = hiện số đang gọi.";
+    if (s == 1) return @"Dòng 1 cùng màu viền (xanh neon), Dòng 2 màu riêng (mặc định đỏ). Để trống Dòng 2 = chỉ 1 dòng. Để trống cả 2 = hiện số đang gọi.";
     if (s == 3) return @"Chọn ảnh từ Thư viện để thay ảnh SIM 1 / SIM 2.";
     return nil;
 }
@@ -485,6 +488,11 @@ void QDSimPresent(NSString *number) {
     } else if (s == 0) {
         cell.textLabel.text = @"Xem thử bảng chọn SIM";
         cell.textLabel.textColor = UIColor.systemBlueColor;
+    } else if (s == 1 && r == 2) {
+        cell.textLabel.text = @"Màu Dòng 2";
+        UIView *sw = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 26, 26)];
+        sw.layer.cornerRadius = 13; sw.backgroundColor = simColor2();
+        cell.accessoryView = sw;
     } else if (s == 1) {
         cell.textLabel.text = r == 0 ? @"Dòng 1" : @"Dòng 2";
         NSString *t = simLine(r + 1);
@@ -579,6 +587,11 @@ void QDSimPresent(NSString *number) {
                      @{@"short": @"P", @"carrier": @"Vinaphone", @"number": @"0915000456", @"index": @1}];
         }
         QDSimShow(@"0989220010", sims, YES);
+    } else if (s == 1 && r == 2) {
+        self.pickingColor2 = YES;
+        UIColorPickerViewController *cp = [UIColorPickerViewController new];
+        cp.delegate = self; cp.supportsAlpha = NO; cp.selectedColor = simColor2();
+        [self presentViewController:cp animated:YES completion:nil];
     } else if (s == 1) {
         NSString *key = r == 0 ? @"set.simLine1" : @"set.simLine2";
         UIAlertController *a = [UIAlertController alertControllerWithTitle:(r == 0 ? @"Dòng 1" : @"Dòng 2") message:nil preferredStyle:UIAlertControllerStyleAlert];
@@ -591,11 +604,12 @@ void QDSimPresent(NSString *number) {
         }]];
         [self presentViewController:a animated:YES completion:nil];
     } else if (s == 2 && r == 0) {
+        self.pickingColor2 = NO;
         UIColorPickerViewController *cp = [UIColorPickerViewController new];
         cp.delegate = self; cp.supportsAlpha = NO; cp.selectedColor = simColor();
         [self presentViewController:cp animated:YES completion:nil];
     } else if (s == 2 && r == 5) {
-        for (NSString *k in @[@"set.simColor", @"set.simBorder", @"set.simGlow", @"set.simBtn", @"set.simPillW", @"set.simRoundSz"]) [self set:k value:nil];
+        for (NSString *k in @[@"set.simColor", @"set.simColor2", @"set.simBorder", @"set.simGlow", @"set.simBtn", @"set.simPillW", @"set.simRoundSz"]) [self set:k value:nil];
         [tv reloadData];
     } else if (s == 3 && r < 2) {
         self.pickingSim = r + 1;
@@ -610,8 +624,8 @@ void QDSimPresent(NSString *number) {
     }
 }
 
-- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:@"set.simColor" value:QDBGHexFromColor(vc.selectedColor)]; [self.tableView reloadData]; }
-- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self set:@"set.simColor" value:QDBGHexFromColor(vc.selectedColor)]; [self.tableView reloadData]; }
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc { [self set:(self.pickingColor2 ? @"set.simColor2" : @"set.simColor") value:QDBGHexFromColor(vc.selectedColor)]; [self.tableView reloadData]; }
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc { [self colorPickerViewControllerDidSelectColor:vc]; }
 
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
     UIImage *im = info[UIImagePickerControllerOriginalImage];
