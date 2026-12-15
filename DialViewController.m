@@ -4,6 +4,7 @@
 #import "DialViewController.h"
 #import "QDContactsUI.h"
 #import "PhoneUtils.h"
+#import "QDNumberPopover.h"
 #import "QDSettings.h"
 #import "QDStore.h"
 #import "CallDetailViewController.h"
@@ -203,6 +204,10 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *orderCons;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *wideCons, *compactCons;
 @property (nonatomic, assign) BOOL compact;
+@property (nonatomic, strong) UIButton *orderHit;     // vùng chạm số thứ tự (3 cột gọn) → khung thông tin
+@property (nonatomic, strong) UIColor *kindColor;
+@property (nonatomic, copy) NSString *whenText, *orderText;
+@property (nonatomic, assign) NSInteger callKind;
 - (void)setOrder:(NSString *)n color:(UIColor *)col style:(NSInteger)st;
 @end
 
@@ -252,6 +257,10 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
             [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-5],
             [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-5]];
         [NSLayoutConstraint activateConstraints:_wideCons];
+        _orderHit = [UIButton buttonWithType:UIButtonTypeCustom];
+        _orderHit.translatesAutoresizingMaskIntoConstraints = NO;
+        _orderHit.hidden = YES;
+        _orderHit.accessibilityLabel = @"Thông tin số";
         _orderPill = [UIView new];
         _orderPill.userInteractionEnabled = NO;
         _orderPill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -263,6 +272,12 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
         _orderLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_orderLabel];
     }
+    [self addSubview:_orderHit];
+    [NSLayoutConstraint activateConstraints:@[
+        [_orderHit.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [_orderHit.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [_orderHit.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [_orderHit.widthAnchor constraintEqualToConstant:30]]];
     return self;
 }
 // Số thứ tự cạnh ⓘ: 0 viên neon theo màu cuộc gọi, 1 huy hiệu đỏ trên góc ⓘ, 2 viên ghép "n ⓘ" viền neon, 3 không (đứng trước tên)
@@ -338,6 +353,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     [NSLayoutConstraint activateConstraints:c ? self.compactCons : self.wideCons];
     self.dot.hidden = c;
     self.infoButton.hidden = c;
+    self.orderHit.hidden = !c;
+    if (c) [self bringSubviewToFront:self.orderHit];
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
@@ -631,6 +648,7 @@ static NSString *QDInitials(NSString *name) {
             QDRecentChip *chip = [QDRecentChip new];
             [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
             [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
+            [chip.orderHit addTarget:self action:@selector(recentOrderTapped:) forControlEvents:UIControlEventTouchUpInside];
             chip.hidden = YES;
             [chip.infoButton addTarget:self action:@selector(recentInfoTapped:) forControlEvents:UIControlEventTouchUpInside];
             [rc addObject:chip];
@@ -1091,6 +1109,10 @@ static NSString *QDInitials(NSString *name) {
         // Số thứ tự: cạnh ⓘ (kiểu chọn trong Cài đặt) hoặc đứng trước tên
         NSInteger ost = compact ? 4 : QDSettingChipOrderStyle();
         [chip setOrder:order color:col style:ost];
+        chip.kindColor = col;
+        chip.whenText = when;
+        chip.orderText = order;
+        chip.callKind = c.kind;
         NSMutableAttributedString *nm = [[NSMutableAttributedString alloc] initWithString:(ost == 3 ? [order stringByAppendingString:@". "] : @"")
             attributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:cf weight:UIFontWeightBold],
                          NSForegroundColorAttributeName: [UIColor colorWithWhite:0.6 alpha:1]}];
@@ -1122,6 +1144,40 @@ static NSString *QDInitials(NSString *name) {
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [NSUserDefaults.standardUserDefaults setObject:chip.number forKey:@"lastNumber"];
     QDDialVia(chip.dialHandle ?: chip.number, chip.providerId, chip.handleType);
+}
+
+// Chạm số thứ tự (3 cột gọn): khung thông tin ngay dưới ô với Gọi · Zalo · Sao chép · Sửa
+- (void)recentOrderTapped:(UIButton *)sender {
+    QDRecentChip *chip = (QDRecentChip *)sender.superview;
+    if (![chip isKindOfClass:QDRecentChip.class] || !chip.number.length) return;
+    BOOL phone = QDLooksLikePhone(chip.number);
+    NSString *fmt = phone ? QDFormatNumber(QDNormalizeVN(chip.number)) : chip.number;
+    NSString *title = chip.name.length ? chip.name : (phone ? fmt : [NSString stringWithFormat:@"Người dùng %@", chip.app ?: @""]);
+    NSString *kind = @"";
+    switch ((QDCallKind)chip.callKind) {
+        case QDCallOut:       kind = @"↗ Gọi đi"; break;
+        case QDCallCancelled: kind = @"↗ Không bắt máy"; break;
+        case QDCallIn:        kind = @"↙ Gọi đến"; break;
+        case QDCallMissed:    kind = @"✕ Gọi nhỡ"; break;
+    }
+    QDNumberPopover *p = [QDNumberPopover new];
+    p.order = chip.orderText;
+    p.title = title;
+    p.phoneText = (chip.name.length && phone) ? fmt : nil;
+    p.kindText = chip.whenText.length ? [NSString stringWithFormat:@"%@ %@", kind, chip.whenText] : kind;
+    NSString *carrier = phone ? QDCarrierFor(chip.number) : nil;
+    p.source = chip.app ?: carrier;
+    p.network = chip.app ? carrier : nil;
+    p.color = chip.kindColor;
+    p.copyText = phone ? QDNormalizeVN(chip.number) : chip.number;
+    __weak typeof(self) ws = self;
+    __weak QDRecentChip *wc = chip;
+    NSString *number = chip.number;
+    p.onCall = ^{ if (wc) [ws recentChipTapped:wc]; };
+    if (phone) p.onZalo = ^{ QDOpenZalo(number); };
+    p.onEdit = ^{ if (ws) QDAskLabel(ws, number, ^{ [ws refreshRecents]; }); };
+    p.onDetail = ^{ if (wc) [ws showDetailForChip:wc]; };
+    [p showInView:self.view anchor:chip band:self.recentGrid];
 }
 
 - (void)recentInfoTapped:(UIButton *)sender {
