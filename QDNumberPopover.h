@@ -10,7 +10,7 @@
 @property (nonatomic, copy) NSString *source;      // "Zalo" / "Viettel"… có thể nil
 @property (nonatomic, copy) NSString *network;     // nhà mạng khi gọi qua app, có thể nil
 @property (nonatomic, strong) UIColor *color;      // màu loại cuộc gọi
-@property (nonatomic, copy) NSString *copyText;    // chuỗi chép vào bộ nhớ tạm
+@property (nonatomic, copy) NSString *clipText;    // chuỗi chép vào bộ nhớ tạm
 @property (nonatomic, copy) void (^onCall)(void);
 @property (nonatomic, copy) void (^onZalo)(void);  // nil = ẩn nút Zalo mờ đi
 @property (nonatomic, copy) void (^onEdit)(void);

@@ -1169,7 +1169,7 @@ static NSString *QDInitials(NSString *name) {
     p.source = chip.app ?: carrier;
     p.network = chip.app ? carrier : nil;
     p.color = chip.kindColor;
-    p.copyText = phone ? QDNormalizeVN(chip.number) : chip.number;
+    p.clipText = phone ? QDNormalizeVN(chip.number) : chip.number;
     __weak typeof(self) ws = self;
     __weak QDRecentChip *wc = chip;
     NSString *number = chip.number;

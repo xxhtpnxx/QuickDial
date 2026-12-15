@@ -304,7 +304,7 @@ static UIColor *QDHex(unsigned v) {
 - (void)tapDetail { [self finish:self.onDetail]; }
 
 - (void)tapCopy {
-    if (self.copyText.length) UIPasteboard.generalPasteboard.string = self.copyText;
+    if (self.clipText.length) UIPasteboard.generalPasteboard.string = self.clipText;
     [[[UINotificationFeedbackGenerator alloc] init] notificationOccurred:UINotificationFeedbackTypeSuccess];
     self.toast.text = [@"✓ Đã chép " stringByAppendingString:self.phoneText ?: self.title ?: @""];
     if (self.toast.hidden) {
