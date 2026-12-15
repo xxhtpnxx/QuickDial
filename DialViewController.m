@@ -1175,7 +1175,15 @@ static NSString *QDInitials(NSString *name) {
     NSString *number = chip.number;
     p.onCall = ^{ if (wc) [ws recentChipTapped:wc]; };
     if (phone) p.onZalo = ^{ QDOpenZalo(number); };
-    p.onEdit = ^{ if (ws) QDAskLabel(ws, number, ^{ [ws refreshRecents]; }); };
+    // Sửa: số điện thoại → sửa tên trong danh bạ (chưa có thì thêm liên hệ mới); ID app → gắn nhãn
+    NSString *nm = chip.name;
+    p.onEdit = ^{
+        if (!ws) return;
+        if (!phone) { QDAskLabel(ws, number, ^{ [ws refreshRecents]; }); return; }
+        QDPresentEditContact(ws, QDNormalizeVN(number), nm, ^(BOOL saved) {
+            if (saved) [[QDStore shared] reloadWithCompletion:^{ [ws refresh]; [ws refreshRecents]; [ws refreshFavorites]; }];
+        });
+    };
     p.onDetail = ^{ if (wc) [ws showDetailForChip:wc]; };
     [p showInView:self.view anchor:chip band:self.recentGrid];
 }

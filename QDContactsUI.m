@@ -180,6 +180,7 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
 @property (nonatomic, copy) NSString *number, *name;
 @property (nonatomic, copy) void (^done)(BOOL saved);
 @property (nonatomic, strong) NSArray<UITextField *> *fields;   // Họ, Tên, Công ty, Số
+@property (nonatomic, strong) CNContact *existing;              // có = sửa tên liên hệ này thay vì tạo mới
 @end
 
 @implementation QDNewContactVC
@@ -199,12 +200,19 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     QDApplyAppBackground(self);
-    self.title = @"Liên hệ mới";
+    self.title = self.existing ? @"Sửa tên liên hệ" : @"Liên hệ mới";
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Huỷ" style:UIBarButtonItemStylePlain target:self action:@selector(cancel)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Lưu" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
     UITextField *num = [self field:@"Số điện thoại" text:QDFormatNumber(self.number)];
     num.keyboardType = UIKeyboardTypePhonePad;
-    self.fields = @[[self field:@"Họ" text:nil], [self field:@"Tên" text:self.name], [self field:@"Công ty" text:nil], num];
+    if (self.existing) {
+        self.fields = @[[self field:@"Họ" text:self.existing.familyName], [self field:@"Tên" text:self.existing.givenName],
+                        [self field:@"Công ty" text:self.existing.organizationName], num];
+        num.enabled = NO;   // chỉ sửa tên; số giữ nguyên
+        num.textColor = UIColor.secondaryLabelColor;
+    } else {
+        self.fields = @[[self field:@"Họ" text:nil], [self field:@"Tên" text:self.name], [self field:@"Công ty" text:nil], num];
+    }
     self.fields[2].returnKeyType = UIReturnKeyDone;
 }
 
@@ -212,6 +220,7 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
     [super viewDidAppear:animated];
     UITextField *f = self.fields[1].text.length ? self.fields[0] : self.fields[1];
     if (!self.fields[0].text.length && !self.fields[1].text.length) f = self.fields[0];
+    if (self.existing) f = self.fields[1];
     [f becomeFirstResponder];
 }
 
@@ -222,7 +231,7 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
     return NO;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return self.existing ? 2 : 3; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return s == 0 ? 3 : 1; }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s { return s == 1 ? @"Di động" : nil; }
 
@@ -282,6 +291,20 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
     NSString *org = [self.fields[2].text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] ?: @"";
     NSString *num = [self cleanNumber];
     if (!fam.length && !giv.length && !org.length) { QDFlash(self, @"Nhập tên trước đã"); [self.fields[0] becomeFirstResponder]; return; }
+    if (self.existing) {
+        CNContactStore *st = [CNContactStore new];
+        CNContact *full = [st unifiedContactWithIdentifier:self.existing.identifier
+            keysToFetch:@[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey] error:nil];
+        if (!full) { QDFlash(self, @"Không mở được liên hệ"); return; }
+        CNMutableContact *m = [full mutableCopy];
+        m.familyName = fam; m.givenName = giv; m.organizationName = org;
+        CNSaveRequest *rq = [CNSaveRequest new];
+        [rq updateContact:m];
+        NSError *e = nil;
+        if (![st executeSaveRequest:rq error:&e]) { QDFlash(self, [NSString stringWithFormat:@"Lỗi lưu: %@", e.localizedDescription]); return; }
+        [self finish:YES];
+        return;
+    }
     CNMutableContact *c = [CNMutableContact new];
     c.familyName = fam; c.givenName = giv; c.organizationName = org;
     if (num.length) c.phoneNumbers = @[[CNLabeledValue labeledValueWithLabel:CNLabelPhoneNumberMobile value:[CNPhoneNumber phoneNumberWithStringValue:num]]];
@@ -308,6 +331,19 @@ void QDPickContact(UIViewController *from, void (^done)(CNContact *contact)) {
 void QDPresentNewContact(UIViewController *from, NSString *number, NSString *name, void (^done)(BOOL saved)) {
     QDNewContactVC *vc = [[QDNewContactVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
     vc.number = number; vc.name = name; vc.done = done;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    QDStyleNav(nav);
+    [from presentViewController:nav animated:YES completion:nil];
+}
+
+void QDPresentEditContact(UIViewController *from, NSString *number, NSString *name, void (^done)(BOOL saved)) {
+    // Tìm liên hệ có số này: có thì sửa tên, chưa có thì mở form Liên hệ mới điền sẵn số
+    CNContactStore *st = [CNContactStore new];
+    NSPredicate *p = [CNContact predicateForContactsMatchingPhoneNumber:[CNPhoneNumber phoneNumberWithStringValue:number]];
+    CNContact *c = [[st unifiedContactsMatchingPredicate:p
+        keysToFetch:@[CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey] error:nil] firstObject];
+    QDNewContactVC *vc = [[QDNewContactVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    vc.number = number; vc.name = name; vc.done = done; vc.existing = c;
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     QDStyleNav(nav);
     [from presentViewController:nav animated:YES completion:nil];
