@@ -53,6 +53,9 @@ static UIImage *simImage(NSInteger i) {
     return im ?: [UIImage imageNamed:i == 1 ? @"SIM1" : @"SIM2"];
 }
 
+UIImage *QDSimIcon(NSInteger simNumber) { return simImage(MAX(1, MIN(2, simNumber))); }
+UIColor *QDSimAccentColor(void) { return simColor(); }
+
 #pragma mark - Lấy danh sách SIM (TelephonyUtilities)
 
 static id QDTUCenter(void) {
