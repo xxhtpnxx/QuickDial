@@ -3,6 +3,7 @@
 #import "QDBackground.h"
 #import "DialViewController.h"
 #import "QDContactsUI.h"
+#import "QDSimPicker.h"
 #import "PhoneUtils.h"
 #import "QDNumberPopover.h"
 #import "QDSettings.h"
@@ -1174,8 +1175,26 @@ static NSString *QDInitials(NSString *name) {
     __weak QDRecentChip *wc = chip;
     NSString *number = chip.number;
     p.onCall = ^{ if (wc) [ws recentChipTapped:wc]; };
+    // Máy 2 SIM + là số điện thoại (kể cả cuộc gọi qua Zalo có số): gọi thẳng số đó bằng SIM 1 / SIM 2
+    NSArray *sims = phone ? QDSimList() : nil;
+    if (sims.count >= 2) {
+        p.sims = sims;
+        NSString *dialNum = QDNormalizeVN(number);
+        p.onSim = ^(NSDictionary *sim) {
+            [NSUserDefaults.standardUserDefaults setObject:number forKey:@"lastNumber"];
+            QDDialWithSim(dialNum, sim);
+        };
+    }
     if (phone) p.onZalo = ^{ QDOpenZalo(number); };
-    p.onEdit = ^{ if (ws) QDAskLabel(ws, number, ^{ [ws refreshRecents]; }); };
+    // Sửa: số điện thoại → sửa tên trong danh bạ (chưa có thì thêm liên hệ mới); ID app → gắn nhãn
+    NSString *nm = chip.name;
+    p.onEdit = ^{
+        if (!ws) return;
+        if (!phone) { QDAskLabel(ws, number, ^{ [ws refreshRecents]; }); return; }
+        QDPresentEditContact(ws, QDNormalizeVN(number), nm, ^(BOOL saved) {
+            if (saved) [[QDStore shared] reloadWithCompletion:^{ [ws refresh]; [ws refreshRecents]; [ws refreshFavorites]; }];
+        });
+    };
     p.onDetail = ^{ if (wc) [ws showDetailForChip:wc]; };
     [p showInView:self.view anchor:chip band:self.recentGrid];
 }

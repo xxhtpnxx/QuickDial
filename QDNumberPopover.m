@@ -1,5 +1,6 @@
 #import "QDNumberPopover.h"
 #import "PhoneUtils.h"
+#import "QDSimPicker.h"
 
 // View có lớp nền là gradient (nền đầu khung, quả cầu số thứ tự)
 @interface QDGradView : UIView
@@ -80,7 +81,7 @@ static UIColor *QDHex(unsigned v) {
     g.startPoint = CGPointMake(0.2, 0); g.endPoint = CGPointMake(0.8, 1);
     g.cornerRadius = 16;
     g.shadowColor = QDHex(c2).CGColor; g.shadowOpacity = 0.45; g.shadowRadius = 7; g.shadowOffset = CGSizeMake(0, 3);
-    [b.heightAnchor constraintEqualToConstant:62].active = YES;
+    [b.heightAnchor constraintEqualToConstant:58].active = YES;
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
@@ -187,16 +188,58 @@ static UIColor *QDHex(unsigned v) {
     headRow.alignment = UIStackViewAlignmentCenter;
     [head addSubview:headRow];
 
+    // Hàng trên, ở giữa: icon vuông SIM 1 / SIM 2 (máy 2 SIM) hoặc một nút Gọi
+    UIStackView *callRow = [[UIStackView alloc] init];
+    callRow.axis = UILayoutConstraintAxisHorizontal;
+    callRow.spacing = 14;
+    callRow.alignment = UIStackViewAlignmentCenter;
+    if (self.sims.count >= 2 && self.onSim) {
+        UIColor *ac = QDSimAccentColor();
+        for (NSInteger i = 0; i < 2; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+            b.tag = i;
+            b.accessibilityLabel = [NSString stringWithFormat:@"Gọi bằng SIM %ld", (long)i + 1];
+            [b setImage:QDSimIcon(i + 1) forState:UIControlStateNormal];
+            b.imageView.contentMode = UIViewContentModeScaleAspectFill;
+            b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+            b.contentVerticalAlignment = UIControlContentVerticalAlignmentFill;
+            b.imageView.layer.cornerRadius = 17;
+            b.imageView.layer.cornerCurve = kCACornerCurveContinuous;
+            b.imageView.clipsToBounds = YES;
+            b.layer.cornerRadius = 18;
+            b.layer.cornerCurve = kCACornerCurveContinuous;
+            b.layer.borderWidth = 1.5;
+            b.layer.borderColor = ac.CGColor;
+            b.layer.shadowColor = ac.CGColor;
+            b.layer.shadowOpacity = 0.75;
+            b.layer.shadowRadius = 9;
+            b.layer.shadowOffset = CGSizeZero;
+            [b.widthAnchor constraintEqualToConstant:74].active = YES;
+            [b.heightAnchor constraintEqualToConstant:74].active = YES;
+            [b addTarget:self action:@selector(tapSim:) forControlEvents:UIControlEventTouchUpInside];
+            [b addTarget:self action:@selector(simDown:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
+            [b addTarget:self action:@selector(simUp:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
+            [callRow addArrangedSubview:b];
+        }
+    } else {
+        QDGradButton *call = [self action:@"Gọi" symbol:@"phone.fill" from:0x4ADE80 to:0x16A34A fg:UIColor.whiteColor sel:@selector(tapCall)];
+        [call.widthAnchor constraintEqualToConstant:160].active = YES;
+        [callRow addArrangedSubview:call];
+    }
+    UIStackView *callWrap = [[UIStackView alloc] initWithArrangedSubviews:@[callRow]];
+    callWrap.axis = UILayoutConstraintAxisVertical;
+    callWrap.alignment = UIStackViewAlignmentCenter;
+
     UIStackView *acts = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self action:@"Gọi" symbol:@"phone.fill" from:0x4ADE80 to:0x16A34A fg:UIColor.whiteColor sel:@selector(tapCall)],
         [self action:@"Zalo" symbol:@"message.fill" from:0x4AA8FF to:0x0062E6 fg:UIColor.whiteColor sel:@selector(tapZalo)],
         [self action:@"Sao chép" symbol:@"doc.on.doc.fill" from:0xFFE45C to:0xF5A300 fg:QDHex(0x2A1F00) sel:@selector(tapCopy)],
+        [self action:@"Thông tin" symbol:@"info.circle.fill" from:0xC084FC to:0x7C3AED fg:UIColor.whiteColor sel:@selector(tapDetail)],
         [self action:@"Sửa" symbol:@"pencil" from:0xFF9F43 to:0xFF4F6D fg:UIColor.whiteColor sel:@selector(tapEdit)]]];
     acts.axis = UILayoutConstraintAxisHorizontal;
     acts.spacing = 8;
     acts.distribution = UIStackViewDistributionFillEqually;
     if (!self.onZalo) {
-        UIButton *z = (UIButton *)acts.arrangedSubviews[1];
+        UIButton *z = (UIButton *)acts.arrangedSubviews[0];
         z.alpha = 0.35;
         z.enabled = NO;
     }
@@ -208,10 +251,10 @@ static UIColor *QDHex(unsigned v) {
     toastRow.alignment = UIStackViewAlignmentCenter;
     toastRow.axis = UILayoutConstraintAxisVertical;
 
-    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[acts, toastRow]];
+    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[callWrap, acts, toastRow]];
     body.translatesAutoresizingMaskIntoConstraints = NO;
     body.axis = UILayoutConstraintAxisVertical;
-    body.spacing = 8;
+    body.spacing = 10;
     [clip addSubview:head];
     [clip addSubview:body];
 
@@ -299,6 +342,14 @@ static UIColor *QDHex(unsigned v) {
 }
 
 - (void)tapCall { [self finish:self.onCall]; }
+- (void)tapSim:(UIButton *)b {
+    NSDictionary *sim = b.tag < (NSInteger)self.sims.count ? self.sims[b.tag] : nil;
+    void (^cb)(NSDictionary *) = self.onSim;
+    if (!sim || !cb) return;
+    [self finish:^{ cb(sim); }];
+}
+- (void)simDown:(UIButton *)b { [UIView animateWithDuration:0.1 animations:^{ b.transform = CGAffineTransformMakeScale(0.92, 0.92); }]; }
+- (void)simUp:(UIButton *)b { [UIView animateWithDuration:0.12 animations:^{ b.transform = CGAffineTransformIdentity; }]; }
 - (void)tapZalo { [self finish:self.onZalo]; }
 - (void)tapEdit { [self finish:self.onEdit]; }
 - (void)tapDetail { [self finish:self.onDetail]; }

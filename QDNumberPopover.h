@@ -11,10 +11,12 @@
 @property (nonatomic, copy) NSString *network;     // nhà mạng khi gọi qua app, có thể nil
 @property (nonatomic, strong) UIColor *color;      // màu loại cuộc gọi
 @property (nonatomic, copy) NSString *clipText;    // chuỗi chép vào bộ nhớ tạm
-@property (nonatomic, copy) void (^onCall)(void);
+@property (nonatomic, copy) void (^onCall)(void);   // dùng khi không có 2 SIM
+@property (nonatomic, strong) NSArray<NSDictionary *> *sims;     // ≥ 2 mục (QDSimList) → hiện nút SIM 1 / SIM 2
+@property (nonatomic, copy) void (^onSim)(NSDictionary *sim);
 @property (nonatomic, copy) void (^onZalo)(void);  // nil = ẩn nút Zalo mờ đi
 @property (nonatomic, copy) void (^onEdit)(void);
-@property (nonatomic, copy) void (^onDetail)(void); // chạm phần đầu khung
+@property (nonatomic, copy) void (^onDetail)(void); // nút Thông tin, hoặc chạm phần đầu khung
 // Hiện trong root (thường là view của màn hình), canh theo anchor (ô vừa chạm) và band (cả lưới ô)
 - (void)showInView:(UIView *)root anchor:(UIView *)anchor band:(UIView *)band;
 - (void)dismiss;

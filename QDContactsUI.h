@@ -9,3 +9,5 @@ void QDPickContactNumber(UIViewController *from, void (^done)(NSString *name, NS
 void QDPickContact(UIViewController *from, void (^done)(CNContact *contact));
 /// Form "Liên hệ mới" có điền sẵn số; done(YES) khi đã lưu
 void QDPresentNewContact(UIViewController *from, NSString *number, NSString *name, void (^done)(BOOL saved));
+/// Sửa Họ / Tên / Công ty của liên hệ có số này; chưa có trong danh bạ thì mở form Liên hệ mới. done(YES) khi đã lưu
+void QDPresentEditContact(UIViewController *from, NSString *number, NSString *name, void (^done)(BOOL saved));
