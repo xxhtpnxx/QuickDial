@@ -122,7 +122,33 @@ NSString *QDDurationText(NSTimeInterval secs) {
     return [NSString stringWithFormat:@"%ld giờ %02ld", s / 3600, (s % 3600) / 60];
 }
 
+UIColor *QDCarrierColor(NSString *carrier) {
+    if (!carrier.length) return nil;
+    static NSDictionary<NSString *, UIColor *> *map;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        UIColor *(^rgb)(unsigned) = ^UIColor *(unsigned v) {
+            return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
+        };
+        map = @{
+            @"viettel":      rgb(0xFF3B30),
+            @"zalo":         rgb(0x0A8CFF),
+            @"vinaphone":    rgb(0x5AC8FA),
+            @"mobifone":     rgb(0x3D7BFF),
+            @"vietnamobile": rgb(0xFF9F0A),
+            @"gmobile":      rgb(0xBF5AF2),
+            @"itel":         rgb(0xFF6482),
+            @"wintel":       rgb(0x30D158),
+        };
+    });
+    return map[carrier.lowercaseString];
+}
+
 void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *number, UIView *source) {
+    QDPresentNumberMenuEx(from, title, number, source, nil, nil);
+}
+
+void QDPresentNumberMenuEx(UIViewController *from, NSString *title, NSString *number, UIView *source, NSString *extraTitle, void (^extra)(void)) {
     NSString *n = number;
     NSMutableArray *info = [NSMutableArray arrayWithObject:QDFormatNumber(QDNormalizeVN(n))];
     NSString *c = QDCarrierFor(n);
@@ -131,6 +157,8 @@ void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *numb
     if (tag) [info addObject:[@"#" stringByAppendingString:tag]];
     UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:[info componentsJoinedByString:@" · "]
                                                         preferredStyle:UIAlertControllerStyleActionSheet];
+    if (extraTitle.length && extra)
+        [a addAction:[UIAlertAction actionWithTitle:extraTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { extra(); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Gọi" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDDial(n); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(n); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {

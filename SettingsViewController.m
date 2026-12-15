@@ -53,7 +53,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecTheme: return self.themeNames.count;
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
-        case QDSecChips: return 6;
+        case QDSecChips: return 7;
         case QDSecLayout: return 7;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
@@ -87,7 +87,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 - (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)s {
     if ([self hiddenSection:s]) return nil;
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy phần số gần đây lên sát mép trên.";
-    if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều.";
+    if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều. Kiểu ô 3 cột gọn: số thứ tự đứng trước tên, xếp theo hàng ngang; giữ lâu một ô để xem Thông tin. Kiểu số thứ tự chỉ dùng cho 2 cột.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
     if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
     if (s == QDSecCall)
@@ -203,6 +203,30 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             if (ip.row == 2) return [self sliderCell:@"Chiều dọc (%)" key:@"set.chipHeight" value:QDSettingChipHeight() min:80 max:130];
             if (ip.row == 3) return [self sliderCell:@"Độ đậm nền (%)" key:@"set.chipAlpha" value:QDSettingChipAlpha() min:0 max:100];
             if (ip.row == 4) return [self sliderCell:@"Bo tròn nền" key:@"set.chipRadius" value:QDSettingChipRadius() min:0 max:16];
+            if (ip.row == 6) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Kiểu ô";
+                NSArray *names = @[@"2 cột (có ⓘ)", @"3 cột gọn"];
+                NSInteger cur = QDSettingChipLayout();
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < (NSInteger)names.count; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        QDSettingSet(@"set.chipLayout", @(k));
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecChips] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.tintColor = UIColor.systemGreenColor;
+                b.menu = [UIMenu menuWithTitle:@"Kiểu ô gần đây" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                return cell;
+            }
             {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.selectionStyle = UITableViewCellSelectionStyleNone;

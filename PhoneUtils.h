@@ -11,6 +11,10 @@ void QDReloadLabels(void);
 NSString *QDLabelFor(NSString *number);    // nhãn gắn bên PhoneTurbo
 NSString *QDDurationText(NSTimeInterval secs);
 void QDPresentNumberMenu(UIViewController *from, NSString *title, NSString *number, UIView *source);
+// Như trên, thêm một mục đứng đầu (vd. "Thông tin") khi extraTitle khác nil
+void QDPresentNumberMenuEx(UIViewController *from, NSString *title, NSString *number, UIView *source, NSString *extraTitle, void (^extra)(void));
+// Màu chữ nhà mạng / app: Viettel đỏ, Zalo xanh Zalo, Vinaphone xanh nhạt, MobiFone xanh đậm…; nil = giữ màu xám
+UIColor *QDCarrierColor(NSString *carrier);
 void QDSetLabel(NSString *number, NSString *label);   // ghi nhãn dùng chung với PhoneTurbo
 void QDFlash(UIViewController *from, NSString *msg);
 void QDAskReminder(UIViewController *from, NSString *number, NSString *name, UIView *source);

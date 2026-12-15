@@ -29,6 +29,7 @@ NSString *QDHexFromColor(UIColor *c);
 CGFloat QDSettingSearchHeight(void);     // ô tìm kiếm tab Gần đây: 20–40pt, mặc định 28
 CGFloat QDSettingSearchWidth(void);      // % bề ngang: 50–100, mặc định 100
 CGFloat QDSettingSearchRadius(void);     // bo góc ô tìm kiếm: 0–20, mặc định 7
+NSInteger QDSettingChipLayout(void);     // kiểu ô gần đây: 1 lưới 3 cột gọn (mặc định, STT trước tên, không ⓘ), 0 lưới 2 cột cũ
 NSInteger QDSettingChipOrderStyle(void); // STT ô gần đây: 0 viên neon (A, mặc định), 1 huy hiệu góc ⓘ (B), 2 viên ghép số+ⓘ (D), 3 trước tên
 NSInteger QDSettingSearchLine(void);     // dòng kẻ trên/dưới: 0 không, 1 xám, 2 neon xanh ngọc (mặc định), 3 cầu vồng
 NSInteger QDSettingHistoryLimit(void);   // 500–5000 (bước 500), mặc định 1000
