@@ -201,6 +201,8 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
 @property (nonatomic, strong) UILabel *orderLabel;
 @property (nonatomic, strong) UIView *orderPill;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *orderCons;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *wideCons, *compactCons;
+@property (nonatomic, assign) BOOL compact;
 - (void)setOrder:(NSString *)n color:(UIColor *)col style:(NSInteger)st;
 @end
 
@@ -232,17 +234,24 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
             [_dot.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [_dot.widthAnchor constraintEqualToConstant:7],
             [_dot.heightAnchor constraintEqualToConstant:7],
-            [_nameLabel.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:7],
             [_infoButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [_infoButton.topAnchor constraintEqualToAnchor:self.topAnchor],
             [_infoButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
             [_infoButton.widthAnchor constraintEqualToConstant:32],
-            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
             [_nameLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:3],
             [_subLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
             [_subLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:0],
         ]];
+        // 2 cột: chấm màu + tên, ⓘ bên phải. 3 cột gọn: STT trước tên, không ⓘ, chữ dùng hết bề ngang
+        _wideCons = @[
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:7],
+            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor],
+            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_infoButton.leadingAnchor]];
+        _compactCons = @[
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:27],
+            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-5],
+            [_subLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-5]];
+        [NSLayoutConstraint activateConstraints:_wideCons];
         _orderPill = [UIView new];
         _orderPill.userInteractionEnabled = NO;
         _orderPill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -268,7 +277,16 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     UILabel *L = self.orderLabel; UIView *P = self.orderPill;
     L.hidden = NO; L.text = n;
     NSMutableArray *c = [NSMutableArray array];
-    if (st == 0) {
+    if (st == 4) {   // 3 cột gọn: vòng màu nhỏ đứng trước tên
+        L.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightHeavy];
+        L.textColor = UIColor.blackColor;
+        L.backgroundColor = col;
+        L.layer.cornerRadius = 8;
+        [c addObjectsFromArray:@[
+            [L.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
+            [L.centerYAnchor constraintEqualToAnchor:self.nameLabel.centerYAnchor],
+            [L.widthAnchor constraintEqualToConstant:16], [L.heightAnchor constraintEqualToConstant:16]]];
+    } else if (st == 0) {
         L.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightBold];
         L.textColor = UIColor.blackColor;
         L.backgroundColor = UIColor.clearColor;
@@ -312,6 +330,14 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     }
     self.orderCons = c;
     [NSLayoutConstraint activateConstraints:c];
+}
+- (void)setCompact:(BOOL)c {
+    if (_compact == c) return;
+    _compact = c;
+    [NSLayoutConstraint deactivateConstraints:c ? self.wideCons : self.compactCons];
+    [NSLayoutConstraint activateConstraints:c ? self.compactCons : self.wideCons];
+    self.dot.hidden = c;
+    self.infoButton.hidden = c;
 }
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
@@ -596,12 +622,12 @@ static NSString *QDInitials(NSString *name) {
         [self.summaryButton.heightAnchor constraintEqualToConstant:24],
     ]];
 
-    // 8 số gần đây: 2 cột × 4 hàng, mới nhất trước
+    // Số gần đây: 4 hàng × 3 ô; kiểu 2 cột ẩn ô thứ 3 mỗi hàng. Mới nhất trước
     NSMutableArray *chips = [NSMutableArray array];
     NSMutableArray *gridRows = [NSMutableArray array];
     for (int r = 0; r < 4; r++) {
         NSMutableArray *rc = [NSMutableArray array];
-        for (int c = 0; c < 2; c++) {
+        for (int c = 0; c < 3; c++) {
             QDRecentChip *chip = [QDRecentChip new];
             [chip addTarget:self action:@selector(recentChipTapped:) forControlEvents:UIControlEventTouchUpInside];
             [chip addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(recentChipLongPress:)]];
@@ -1006,13 +1032,17 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)refreshRecents {
     [self updateSummary];
+    BOOL compact = QDSettingChipLayout() == 1;
+    // 3 cột: 4 số → 1 hàng, 6 → 2 hàng, 8 → 3 hàng (9 ô)
+    NSInteger showRows = compact ? MAX(1, (QDSettingRecentCount() + 1) / 3) : QDSettingRecentCount() / 2;
+    NSInteger want = compact ? showRows * 3 : QDSettingRecentCount();
     NSMutableArray<QDCall *> *picked = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     for (QDCall *c in [QDStore shared].rawCalls) {
         if (!c.number.length || [seen containsObject:c.number]) continue;
         [seen addObject:c.number];
         [picked addObject:c];
-        if ((NSInteger)picked.count == QDSettingRecentCount()) break;
+        if ((NSInteger)picked.count == want) break;
     }
     static NSDateFormatter *today, *other;
     static dispatch_once_t once;
@@ -1027,7 +1057,6 @@ static NSString *QDInitials(NSString *name) {
     UIButtonConfiguration *sc0 = self.summaryButton.configuration;
     sc0.baseBackgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.13 alpha:1]);
     self.summaryButton.configuration = sc0;
-    NSInteger showRows = QDSettingRecentCount() / 2;
     for (NSUInteger r = 0; r < self.gridRowViews.count; r++) self.gridRowViews[r].hidden = (NSInteger)r >= showRows;
     CGFloat radius = QDSettingChipRadius();
     [self.view setNeedsLayout];
@@ -1037,9 +1066,11 @@ static NSString *QDInitials(NSString *name) {
         chip.subLabel.font = [UIFont monospacedDigitSystemFontOfSize:round(cf * 0.77) weight:UIFontWeightRegular];
         chip.backgroundColor = chipBg;
         chip.layer.cornerRadius = radius;
-        // Xếp như tab Gần đây: đọc từ trên xuống cột trái (1,2,3) rồi cột phải (4,5,6)
-        NSUInteger row = i / 2, colIdx = i % 2;
-        NSUInteger pi = colIdx * (NSUInteger)MAX(showRows, 1) + row;
+        NSUInteger row = i / 3, colIdx = i % 3;
+        chip.compact = compact;
+        if (!compact && colIdx == 2) { chip.hidden = YES; chip.number = nil; continue; }
+        // 2 cột: đọc từ trên xuống cột trái (1,2,3) rồi cột phải (4,5,6). 3 cột: đọc theo hàng ngang
+        NSUInteger pi = compact ? row * 3 + colIdx : colIdx * (NSUInteger)MAX(showRows, 1) + row;
         if ((NSInteger)row >= showRows || pi >= picked.count) { chip.hidden = NO; chip.alpha = 0; chip.userInteractionEnabled = NO; chip.number = nil; continue; }
         QDCall *c = picked[pi];
         UIColor *col = QDKindColor(c);
@@ -1058,7 +1089,7 @@ static NSString *QDInitials(NSString *name) {
         BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
         // Số thứ tự: cạnh ⓘ (kiểu chọn trong Cài đặt) hoặc đứng trước tên
-        NSInteger ost = QDSettingChipOrderStyle();
+        NSInteger ost = compact ? 4 : QDSettingChipOrderStyle();
         [chip setOrder:order color:col style:ost];
         NSMutableAttributedString *nm = [[NSMutableAttributedString alloc] initWithString:(ost == 3 ? [order stringByAppendingString:@". "] : @"")
             attributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:cf weight:UIFontWeightBold],
@@ -1067,8 +1098,19 @@ static NSString *QDInitials(NSString *name) {
             attributes:@{NSFontAttributeName: chip.nameLabel.font, NSForegroundColorAttributeName: chip.nameLabel.textColor}]];
         chip.nameLabel.attributedText = nm;
         NSString *carrier = c.app ?: QDCarrierFor(c.number);
-        chip.subLabel.text = chipTag ? [NSString stringWithFormat:@"%@ · %@", when, QDFormatNumber(c.number)]
-                                     : (carrier ? [NSString stringWithFormat:@"%@ · %@", when, carrier] : when);
+        if (chipTag || !carrier) {
+            chip.subLabel.text = chipTag ? [NSString stringWithFormat:@"%@ · %@", when, QDFormatNumber(c.number)] : when;
+        } else {
+            // Giờ màu xám, tên nhà mạng / app tô màu riêng (Viettel đỏ, Zalo xanh…)
+            UIFont *sf = chip.subLabel.font;
+            UIColor *cc = QDCarrierColor(carrier);
+            NSMutableAttributedString *sub = [[NSMutableAttributedString alloc] initWithString:[when stringByAppendingString:@" · "]
+                attributes:@{NSFontAttributeName: sf, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}];
+            [sub appendAttributedString:[[NSAttributedString alloc] initWithString:carrier attributes:@{
+                NSFontAttributeName: cc ? [UIFont systemFontOfSize:sf.pointSize weight:UIFontWeightBold] : sf,
+                NSForegroundColorAttributeName: cc ?: UIColor.secondaryLabelColor}]];
+            chip.subLabel.attributedText = sub;
+        }
         chip.hidden = NO;
         chip.alpha = 1;
         chip.userInteractionEnabled = YES;
@@ -1084,7 +1126,12 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)recentInfoTapped:(UIButton *)sender {
     QDRecentChip *chip = (QDRecentChip *)sender.superview;
-    if (![chip isKindOfClass:QDRecentChip.class] || !chip.number.length) return;
+    if (![chip isKindOfClass:QDRecentChip.class]) return;
+    [self showDetailForChip:chip];
+}
+
+- (void)showDetailForChip:(QDRecentChip *)chip {
+    if (!chip.number.length) return;
     CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:chip.number name:chip.name];
     d.providerId = chip.providerId;
     d.app = chip.app;
@@ -1127,7 +1174,12 @@ static NSString *QDInitials(NSString *name) {
     QDRecentChip *chip = (QDRecentChip *)g.view;
     if (!chip.number.length) return;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-    QDPresentNumberMenu(self, chip.nameLabel.text, chip.number, chip);
+    NSString *title = chip.nameLabel.text;
+    if (!chip.compact) { QDPresentNumberMenu(self, title, chip.number, chip); return; }
+    // 3 cột gọn không có nút ⓘ: đưa "Thông tin" lên đầu menu giữ lâu
+    __weak typeof(self) ws = self;
+    __weak QDRecentChip *wc = chip;
+    QDPresentNumberMenuEx(self, title, chip.number, chip, @"Thông tin", ^{ if (wc) [ws showDetailForChip:wc]; });
 }
 
 - (void)viewWillAppear:(BOOL)animated {
