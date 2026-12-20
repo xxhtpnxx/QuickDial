@@ -721,7 +721,6 @@ static NSString *QDInitials(NSString *name) {
         for (UIView *v in @[self.carrierPill, self.numberLabel, del]) { v.translatesAutoresizingMaskIntoConstraints = NO; [box addSubview:v]; }
         [NSLayoutConstraint activateConstraints:@[
             [box.heightAnchor constraintEqualToConstant:40],
-            [box.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.62],
             [self.carrierPill.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:8],
             [self.carrierPill.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
             [self.carrierPill.widthAnchor constraintEqualToConstant:46], [self.carrierPill.heightAnchor constraintEqualToConstant:18],
@@ -753,6 +752,8 @@ static NSString *QDInitials(NSString *name) {
     display.translatesAutoresizingMaskIntoConstraints = NO;
     [self.content addSubview:display];
     self.displayStack = display;
+    // Ô số rộng 62% (gắn sau khi đã vào cây view, tránh lỗi "không chung tổ tiên" làm app thoát)
+    if (nl) [self.numBox.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.62].active = YES;
     if (!nl) {
         [self.numberLabel.heightAnchor constraintEqualToConstant:42].active = YES;
         [self.infoLabel.heightAnchor constraintEqualToConstant:20].active = YES;
