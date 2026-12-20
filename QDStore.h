@@ -36,5 +36,5 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 @end
 
 NSString *QDHandleSource(void);
-NSInteger QDArchiveLimit(void);   // số cuộc gọi lưu riêng tối đa (mặc định 500)
+NSInteger QDArchiveLimit(void);   // số cuộc gọi lưu riêng tối đa (mặc định 5000, tối đa 10000)
 void QDArchiveClear(void);   // thông tin chẩn đoán: mã gọi qua app lấy từ đâu

@@ -263,7 +263,7 @@ static NSArray<QDCall *> *loadFromFramework(void) {
 static NSString *const kArchivePath = @"/var/mobile/Library/PhoneMagic/CallArchive.plist";
 NSInteger QDArchiveLimit(void) {
     NSInteger v = [[NSUserDefaults.standardUserDefaults objectForKey:@"set.archiveLimit"] integerValue];
-    return v >= 100 ? v : 500;
+    return v >= 100 ? MIN(v, 10000) : 5000;
 }
 static NSString *QDArchiveKey(QDCall *c) {
     return [NSString stringWithFormat:@"%.0f|%@|%@", floor(c.date.timeIntervalSince1970), c.number ?: @"", c.app ?: @""];

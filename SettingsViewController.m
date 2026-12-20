@@ -342,7 +342,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 cell.textLabel.text = @"Lưu lịch sử tối đa";
                 NSInteger cur = QDArchiveLimit();
                 NSMutableArray *items = [NSMutableArray array];
-                for (NSNumber *nn in @[@500, @1000, @2000, @5000]) {
+                for (NSNumber *nn in @[@1000, @2000, @5000, @7500, @10000]) {
                     NSInteger n = nn.integerValue;
                     UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"%ld cuộc", (long)n] image:nil identifier:nil handler:^(UIAction *x) {
                         QDSettingSet(@"set.archiveLimit", @(n));
