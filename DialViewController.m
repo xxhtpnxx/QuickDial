@@ -702,10 +702,11 @@ static NSString *QDInitials(NSString *name) {
         CAShapeLayer *m = [CAShapeLayer layer];
         m.fillColor = UIColor.clearColor.CGColor; m.strokeColor = UIColor.blackColor.CGColor; m.lineWidth = 1.5;
         g.mask = m;
+        g.opacity = 0.55;   // viền neon dịu hơn
         [box.layer addSublayer:g];
         box.backgroundColor = [UIColor colorWithRed:0x1D / 255.0 green:0x1A / 255.0 blue:0x24 / 255.0 alpha:1];
         box.layer.shadowColor = QDHexC(0xA855F7).CGColor;
-        box.layer.shadowOpacity = 0.35; box.layer.shadowRadius = 8; box.layer.shadowOffset = CGSizeZero;
+        box.layer.shadowOpacity = 0.15; box.layer.shadowRadius = 8; box.layer.shadowOffset = CGSizeZero;
         self.numBox = box; self.numBoxBorder = g;
         self.carrierPill = [UILabel new];
         self.carrierPill.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
@@ -736,7 +737,7 @@ static NSString *QDInitials(NSString *name) {
         UIView *sub = [UIView new];
         for (UIView *v in @[self.infoLabel, self.suggestButton]) { v.translatesAutoresizingMaskIntoConstraints = NO; [sub addSubview:v]; }
         [NSLayoutConstraint activateConstraints:@[
-            [sub.heightAnchor constraintEqualToConstant:18],
+            [sub.heightAnchor constraintEqualToConstant:14],
             [self.infoLabel.leadingAnchor constraintEqualToAnchor:sub.leadingAnchor], [self.infoLabel.trailingAnchor constraintEqualToAnchor:sub.trailingAnchor],
             [self.infoLabel.centerYAnchor constraintEqualToAnchor:sub.centerYAnchor],
             [self.suggestButton.centerXAnchor constraintEqualToAnchor:sub.centerXAnchor], [self.suggestButton.centerYAnchor constraintEqualToAnchor:sub.centerYAnchor],
@@ -753,7 +754,7 @@ static NSString *QDInitials(NSString *name) {
     [self.content addSubview:display];
     self.displayStack = display;
     // Ô số rộng 62% (gắn sau khi đã vào cây view, tránh lỗi "không chung tổ tiên" làm app thoát)
-    if (nl) [self.numBox.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.62].active = YES;
+    if (nl) [self.numBox.widthAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor multiplier:0.72].active = YES;
     if (!nl) {
         [self.numberLabel.heightAnchor constraintEqualToConstant:42].active = YES;
         [self.infoLabel.heightAnchor constraintEqualToConstant:20].active = YES;
@@ -847,7 +848,7 @@ static NSString *QDInitials(NSString *name) {
     [self.content addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
         // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
-        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:nl ? -12 : -2],
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:nl ? -20 : -2],
     ]];
     // Bố cục gọn: khối trên bám xuống bàn phím, phần trống dư đẩy lên trên cùng;
     // khoảng giữa "Hôm nay" và số gần đây chỉ giãn tối đa 12pt.
@@ -882,8 +883,8 @@ static NSString *QDInitials(NSString *name) {
     if (nl) {
         // Chỉ còn icon dán nhỏ, mờ, nằm giữa ô (không chữ, không nền)
         pcfg = [UIButtonConfiguration plainButtonConfiguration];
-        pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular]];
-        pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.38];
+        pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightRegular]];
+        pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.22];
         pcfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 30, 4, 30);
     }
     UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
@@ -1183,7 +1184,7 @@ static NSString *QDInitials(NSString *name) {
     [NSLayoutConstraint activateConstraints:@[
         [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
-        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-6],
+        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-2],
         [gl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [gl.trailingAnchor constraintEqualToAnchor:row0.leadingAnchor],
         [gr.leadingAnchor constraintEqualToAnchor:row0.trailingAnchor],
