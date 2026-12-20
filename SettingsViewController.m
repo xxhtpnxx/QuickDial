@@ -54,7 +54,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
         case QDSecChips: return 7;
-        case QDSecLayout: return 7;
+        case QDSecLayout: return 8;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
@@ -295,6 +295,10 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecLayout:
+            if (ip.row == 7) {
+                id v = [NSUserDefaults.standardUserDefaults objectForKey:@"set.dialLayout"];
+                return [self switchCell:@"Bàn phím bố cục mới (Yêu thích vòng sáng, 9 số gần đây)" key:@"set.dialLayout" on:v ? [v boolValue] : YES];
+            }
             if (ip.row == 0) return [self sliderCell:@"Bo tròn ô \"Hôm nay\"" key:@"set.summaryRadius" value:QDSettingSummaryRadius() min:0 max:12];
             if (ip.row == 1) return [self sliderCell:@"10 số yêu thích ↕" key:@"set.offFavs" value:QDSettingOffsetFavs() min:-60 max:60];
             if (ip.row == 2) return [self sliderCell:@"Ô \"Hôm nay\" ↕" key:@"set.offSummary" value:QDSettingOffsetSummary() min:-60 max:60];

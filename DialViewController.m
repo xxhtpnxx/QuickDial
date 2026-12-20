@@ -18,7 +18,17 @@
 #import <objc/runtime.h>
 
 static NSString *const kLastNumberKey = @"lastNumber";
-#define kKey (QDSettingKeySize())   // cỡ phím chỉnh trong Cài đặt
+static CGFloat gKeyScale = 1;   // bố cục mới (A2): phím nhỏ hơn ~15%
+#define kKey (round(QDSettingKeySize() * gKeyScale))   // cỡ phím chỉnh trong Cài đặt
+static BOOL QDNewDialLayout(void) {
+    id v = [NSUserDefaults.standardUserDefaults objectForKey:@"set.dialLayout"];
+    return v ? [v boolValue] : YES;
+}
+static UIColor *QDHexC(NSInteger v) { return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1]; }
+static UIColor *QDFavColor(NSInteger i) {
+    static NSInteger c[] = {0x30D158, 0x0A84FF, 0xFF9F0A, 0xBF5AF2, 0xFF375F, 0x64D2FF, 0xFFD60A, 0x2DD4BF, 0xFF453A, 0x5E5CE6};
+    return QDHexC(c[((i % 10) + 10) % 10]);
+}
 
 #pragma mark - Nút phím
 
@@ -392,6 +402,10 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, copy) NSString *number;
 @property (nonatomic, copy) NSString *name;
+@property (nonatomic, strong) NSLayoutConstraint *cw, *ch;
+@property (nonatomic, strong) CAGradientLayer *ring;
+@property (nonatomic, strong) CALayer *glow;
+- (void)setNeonColor:(UIColor *)c size:(CGFloat)sz;
 @end
 
 @implementation QDFavCircle
@@ -416,8 +430,8 @@ static NSString *QDInitials(NSString *name) {
         [NSLayoutConstraint activateConstraints:@[
             [_circle.topAnchor constraintEqualToAnchor:self.topAnchor],
             [_circle.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [_circle.widthAnchor constraintEqualToConstant:34],
-            [_circle.heightAnchor constraintEqualToConstant:34],
+            (_cw = [_circle.widthAnchor constraintEqualToConstant:34]),
+            (_ch = [_circle.heightAnchor constraintEqualToConstant:34]),
             [_nameLabel.topAnchor constraintEqualToAnchor:_circle.bottomAnchor constant:2],
             [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
             [_nameLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
@@ -429,6 +443,50 @@ static NSString *QDInitials(NSString *name) {
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
     self.alpha = h ? 0.5 : 1;
+}
+// Kiểu mới: vòng viền chuyển màu (màu riêng → ngọc) phát sáng nhẹ; c = nil → bỏ
+- (void)setNeonColor:(UIColor *)c size:(CGFloat)sz {
+    self.cw.constant = self.ch.constant = sz;
+    self.circle.layer.cornerRadius = sz / 2;
+    if (!c) {
+        [self.ring removeFromSuperlayer]; [self.glow removeFromSuperlayer];
+        self.ring = nil; self.glow = nil;
+        self.circle.layer.borderWidth = 1.5;
+        return;
+    }
+    self.circle.layer.borderWidth = 0;
+    if (!self.ring) {
+        self.glow = [CALayer layer];
+        self.glow.shadowOffset = CGSizeZero;
+        self.glow.shadowRadius = 6;
+        self.glow.shadowOpacity = 0.55;
+        [self.layer insertSublayer:self.glow atIndex:0];
+        self.ring = [CAGradientLayer layer];
+        self.ring.type = kCAGradientLayerConic;
+        self.ring.startPoint = CGPointMake(0.5, 0.5);
+        self.ring.endPoint = CGPointMake(0.5, 0);
+        CAShapeLayer *m = [CAShapeLayer layer];
+        m.fillColor = UIColor.clearColor.CGColor;
+        m.strokeColor = UIColor.blackColor.CGColor;
+        m.lineWidth = 2;
+        self.ring.mask = m;
+        [self.layer addSublayer:self.ring];
+    }
+    UIColor *teal = QDHexC(0x2DD4BF);
+    self.ring.colors = @[(id)c.CGColor, (id)teal.CGColor, (id)c.CGColor];
+    self.glow.shadowColor = c.CGColor;
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!self.ring) return;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    CGRect r = CGRectInset(self.circle.frame, -2, -2);
+    self.ring.frame = r;
+    ((CAShapeLayer *)self.ring.mask).path = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(CGRectMake(0, 0, r.size.width, r.size.height), 1, 1)].CGPath;
+    self.glow.frame = r;
+    self.glow.shadowPath = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, r.size.width, r.size.height)].CGPath;
+    [CATransaction commit];
 }
 @end
 
@@ -442,6 +500,7 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic) BOOL needsNumber;
 @property (nonatomic) BOOL lit;          // sáng lên (vd. số đã có nhãn)
 + (instancetype)buttonWithSymbol:(NSString *)sym title:(NSString *)title color:(UIColor *)c;
++ (instancetype)iconWithSymbol:(NSString *)sym color:(UIColor *)c size:(CGFloat)sz;
 - (void)setAvailable:(BOOL)on;
 @end
 
@@ -473,6 +532,28 @@ static NSString *QDInitials(NSString *name) {
         [b.label.leadingAnchor constraintEqualToAnchor:b.leadingAnchor], [b.label.trailingAnchor constraintEqualToAnchor:b.trailingAnchor],
         [b.label.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
         [b.widthAnchor constraintEqualToConstant:52],
+    ]];
+    [b setAvailable:YES];
+    return b;
+}
+// Ô vuông nhỏ không chữ (bố cục mới, cụm 2×2 hai bên nút gọi)
++ (instancetype)iconWithSymbol:(NSString *)sym color:(UIColor *)c size:(CGFloat)sz {
+    QDSideButton *b = [QDSideButton new];
+    b.color = c;
+    b.box = [UIView new];
+    b.box.layer.cornerRadius = sz * 0.26;
+    b.box.layer.borderWidth = 1;
+    b.box.userInteractionEnabled = NO;
+    b.icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:sz * 0.42 weight:UIImageSymbolWeightMedium]]];
+    b.icon.tintColor = c;
+    b.icon.contentMode = UIViewContentModeCenter;
+    for (UIView *v in @[b.box, b.icon]) { v.translatesAutoresizingMaskIntoConstraints = NO; v.userInteractionEnabled = NO; [b addSubview:v]; }
+    b.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [b.box.topAnchor constraintEqualToAnchor:b.topAnchor], [b.box.bottomAnchor constraintEqualToAnchor:b.bottomAnchor],
+        [b.box.leadingAnchor constraintEqualToAnchor:b.leadingAnchor], [b.box.trailingAnchor constraintEqualToAnchor:b.trailingAnchor],
+        [b.icon.centerXAnchor constraintEqualToAnchor:b.box.centerXAnchor], [b.icon.centerYAnchor constraintEqualToAnchor:b.box.centerYAnchor],
+        [b.widthAnchor constraintEqualToConstant:sz], [b.heightAnchor constraintEqualToConstant:sz],
     ]];
     [b setAvailable:YES];
     return b;
@@ -523,6 +604,12 @@ static NSString *QDInitials(NSString *name) {
 @property (nonatomic, strong) QDSideButton *labelButton;
 @property (nonatomic, strong) CNContactStore *store;
 @property (nonatomic, assign) NSUInteger lookupToken;
+@property (nonatomic, strong) UIView *content;                 // chứa toàn bộ giao diện (dựng lại khi đổi bố cục)
+@property (nonatomic, assign) BOOL newLayout;                  // bố cục A2
+@property (nonatomic, strong) UIView *numBox;                  // ô số viền tím → ngọc (C4)
+@property (nonatomic, strong) CAGradientLayer *numBoxBorder;
+@property (nonatomic, strong) UILabel *carrierPill;
+@property (nonatomic, strong) UIButton *recentsLink;
 @end
 
 @implementation DialViewController
@@ -554,6 +641,29 @@ static NSString *QDInitials(NSString *name) {
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.number = [NSMutableString string];
     self.store = [CNContactStore new];
+    [self buildUI];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
+                                               name:QDSettingsChangedNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(labelsChanged)
+                                               name:QDLabelsChangedNotification object:nil];
+
+    if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
+        [self.store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError *e) {}];
+    }
+}
+
+- (void)buildUI {
+    [self.content removeFromSuperview];
+    self.newLayout = QDNewDialLayout();
+    gKeyScale = self.newLayout ? 0.85 : 1;
+    self.content = [UIView new];
+    self.content.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.content];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.content.topAnchor constraintEqualToAnchor:self.view.topAnchor], [self.content.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.content.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [self.content.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+    ]];
+    BOOL nl = self.newLayout;
 
     // Số đang gõ
     self.numberLabel = [UILabel new];
@@ -578,22 +688,80 @@ static NSString *QDInitials(NSString *name) {
     self.suggestButton.tintColor = UIColor.systemGreenColor;
     [self.suggestButton addTarget:self action:@selector(suggestTapped) forControlEvents:UIControlEventTouchUpInside];
 
-    UIStackView *display = [[UIStackView alloc] initWithArrangedSubviews:@[self.numberLabel, self.infoLabel, self.suggestButton]];
+    UIStackView *display;
+    if (nl) {
+        // C4: ô viền tím → ngọc; nhãn nhà mạng trái và nút xoá phải rộng bằng nhau, số ở chính giữa
+        self.numberLabel.font = [UIFont systemFontOfSize:26 weight:UIFontWeightSemibold];
+        self.infoLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        self.suggestButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+        UIView *box = [UIView new];
+        box.layer.cornerRadius = 27;
+        CAGradientLayer *g = [CAGradientLayer layer];
+        g.colors = @[(id)QDHexC(0xA855F7).CGColor, (id)QDHexC(0x2DD4BF).CGColor];
+        g.startPoint = CGPointMake(0, 0.5); g.endPoint = CGPointMake(1, 0.5);
+        CAShapeLayer *m = [CAShapeLayer layer];
+        m.fillColor = UIColor.clearColor.CGColor; m.strokeColor = UIColor.blackColor.CGColor; m.lineWidth = 1.5;
+        g.mask = m;
+        [box.layer addSublayer:g];
+        box.backgroundColor = [UIColor colorWithRed:0x1D / 255.0 green:0x1A / 255.0 blue:0x24 / 255.0 alpha:1];
+        box.layer.shadowColor = QDHexC(0xA855F7).CGColor;
+        box.layer.shadowOpacity = 0.35; box.layer.shadowRadius = 8; box.layer.shadowOffset = CGSizeZero;
+        self.numBox = box; self.numBoxBorder = g;
+        self.carrierPill = [UILabel new];
+        self.carrierPill.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+        self.carrierPill.textAlignment = NSTextAlignmentCenter;
+        self.carrierPill.adjustsFontSizeToFitWidth = YES; self.carrierPill.minimumScaleFactor = 0.7;
+        self.carrierPill.layer.cornerRadius = 9; self.carrierPill.layer.borderWidth = 1;
+        UIButton *del = [UIButton buttonWithType:UIButtonTypeSystem];
+        del.tintColor = QDHexC(0xA855F7);
+        [del setImage:[UIImage systemImageNamed:@"delete.left" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
+        [del addTarget:self action:@selector(deleteTapped) forControlEvents:UIControlEventTouchUpInside];
+        [del addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(deleteLongPress:)]];
+        self.deleteButton = del;
+        for (UIView *v in @[self.carrierPill, self.numberLabel, del]) { v.translatesAutoresizingMaskIntoConstraints = NO; [box addSubview:v]; }
+        [NSLayoutConstraint activateConstraints:@[
+            [box.heightAnchor constraintEqualToConstant:54],
+            [self.carrierPill.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10],
+            [self.carrierPill.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
+            [self.carrierPill.widthAnchor constraintEqualToConstant:56], [self.carrierPill.heightAnchor constraintEqualToConstant:20],
+            [del.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10],
+            [del.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
+            [del.widthAnchor constraintEqualToConstant:56], [del.heightAnchor constraintEqualToConstant:44],
+            [self.numberLabel.leadingAnchor constraintEqualToAnchor:self.carrierPill.trailingAnchor constant:4],
+            [self.numberLabel.trailingAnchor constraintEqualToAnchor:del.leadingAnchor constant:-4],
+            [self.numberLabel.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
+            [self.numberLabel.heightAnchor constraintEqualToConstant:40],
+        ]];
+        // Dòng phụ dưới ô: tên danh bạ / nhãn, hoặc gợi ý số khớp
+        UIView *sub = [UIView new];
+        for (UIView *v in @[self.infoLabel, self.suggestButton]) { v.translatesAutoresizingMaskIntoConstraints = NO; [sub addSubview:v]; }
+        [NSLayoutConstraint activateConstraints:@[
+            [sub.heightAnchor constraintEqualToConstant:18],
+            [self.infoLabel.leadingAnchor constraintEqualToAnchor:sub.leadingAnchor], [self.infoLabel.trailingAnchor constraintEqualToAnchor:sub.trailingAnchor],
+            [self.infoLabel.centerYAnchor constraintEqualToAnchor:sub.centerYAnchor],
+            [self.suggestButton.centerXAnchor constraintEqualToAnchor:sub.centerXAnchor], [self.suggestButton.centerYAnchor constraintEqualToAnchor:sub.centerYAnchor],
+            [self.suggestButton.widthAnchor constraintLessThanOrEqualToAnchor:sub.widthAnchor],
+        ]];
+        display = [[UIStackView alloc] initWithArrangedSubviews:@[box, sub]];
+        display.spacing = 2;
+    } else display = [[UIStackView alloc] initWithArrangedSubviews:@[self.numberLabel, self.infoLabel, self.suggestButton]];
     display.axis = UILayoutConstraintAxisVertical;
-    display.spacing = 0;
+    if (!nl) display.spacing = 0;
     display.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:display];
+    [self.content addSubview:display];
     self.displayStack = display;
-    [self.numberLabel.heightAnchor constraintEqualToConstant:42].active = YES;
-    [self.infoLabel.heightAnchor constraintEqualToConstant:20].active = YES;
-    [self.suggestButton.heightAnchor constraintEqualToConstant:22].active = YES;
+    if (!nl) {
+        [self.numberLabel.heightAnchor constraintEqualToConstant:42].active = YES;
+        [self.infoLabel.heightAnchor constraintEqualToConstant:20].active = YES;
+        [self.suggestButton.heightAnchor constraintEqualToConstant:22].active = YES;
+    }
 
     [self buildPad];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:60],    // chừa chỗ 2 icon tròn hai bên
-        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-60],
+        [display.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:nl ? 16 : 60],    // chừa chỗ 2 icon tròn hai bên
+        [display.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:nl ? -16 : -60],
     ]];
 
     // 10 số yêu thích: 2 hàng × 5 vòng tròn, chạm là gọi
@@ -611,15 +779,15 @@ static NSString *QDInitials(NSString *name) {
         }
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rc];
         row.distribution = UIStackViewDistributionFillEqually;
-        row.spacing = 6;
+        row.spacing = nl ? 2 : 6;
         [favRows addObject:row];
     }
     self.favCircles = favs;
     UIStackView *favGrid = [[UIStackView alloc] initWithArrangedSubviews:favRows];
     favGrid.axis = UILayoutConstraintAxisVertical;
-    favGrid.spacing = 6;
+    favGrid.spacing = nl ? 8 : 6;
     favGrid.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:favGrid];
+    [self.content addSubview:favGrid];
     self.favGrid = favGrid;
 
     // Tóm tắt hôm nay — chạm mở tab Gần đây, lọc Nhỡ hôm nay
@@ -630,13 +798,14 @@ static NSString *QDInitials(NSString *name) {
     self.summaryButton = [UIButton buttonWithConfiguration:scfg primaryAction:nil];
     [self.summaryButton addTarget:self action:@selector(summaryTapped) forControlEvents:UIControlEventTouchUpInside];
     self.summaryButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.summaryButton];
+    [self.content addSubview:self.summaryButton];
 
     [NSLayoutConstraint activateConstraints:@[
-        [favGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18],
-        [favGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18],
-        [self.summaryButton.topAnchor constraintEqualToAnchor:favGrid.bottomAnchor constant:6],
-        [self.summaryButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [favGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:nl ? 14 : 18],
+        [favGrid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:nl ? -14 : -18],
+        [self.summaryButton.topAnchor constraintEqualToAnchor:favGrid.bottomAnchor constant:nl ? 12 : 6],
+        nl ? [self.summaryButton.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12]
+           : [self.summaryButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.summaryButton.heightAnchor constraintEqualToConstant:24],
     ]];
 
@@ -671,7 +840,7 @@ static NSString *QDInitials(NSString *name) {
     self.recentGrid.axis = UILayoutConstraintAxisVertical;
     self.recentGrid.spacing = 3;
     self.recentGrid.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.recentGrid];
+    [self.content addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
         // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
         [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:-2],
@@ -679,18 +848,18 @@ static NSString *QDInitials(NSString *name) {
     // Bố cục gọn: khối trên bám xuống bàn phím, phần trống dư đẩy lên trên cùng;
     // khoảng giữa "Hôm nay" và số gần đây chỉ giãn tối đa 12pt.
     UILayoutGuide *topGap = [UILayoutGuide new], *midGap = [UILayoutGuide new];
-    [self.view addLayoutGuide:topGap];
-    [self.view addLayoutGuide:midGap];
+    [self.content addLayoutGuide:topGap];
+    [self.content addLayoutGuide:midGap];
     NSLayoutConstraint *eq = [midGap.heightAnchor constraintEqualToAnchor:topGap.heightAnchor];
     eq.priority = UILayoutPriorityDefaultLow;
     [NSLayoutConstraint activateConstraints:@[
         [topGap.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [topGap.bottomAnchor constraintEqualToAnchor:favGrid.topAnchor],
+        [topGap.bottomAnchor constraintEqualToAnchor:favGrid.topAnchor constant:nl ? -34 : 0],
         [topGap.heightAnchor constraintGreaterThanOrEqualToConstant:2],
         [midGap.topAnchor constraintEqualToAnchor:self.summaryButton.bottomAnchor],
         [midGap.bottomAnchor constraintEqualToAnchor:self.recentGrid.topAnchor],
-        [midGap.heightAnchor constraintGreaterThanOrEqualToConstant:6],
-        [midGap.heightAnchor constraintLessThanOrEqualToConstant:12],
+        [midGap.heightAnchor constraintGreaterThanOrEqualToConstant:nl ? 2 : 6],
+        [midGap.heightAnchor constraintLessThanOrEqualToConstant:nl ? 4 : 12],
         eq,
     ]];
     self.gridLeading = [self.recentGrid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16];
@@ -706,27 +875,89 @@ static NSString *QDInitials(NSString *name) {
     pcfg.baseBackgroundColor = [UIColor colorWithWhite:0.22 alpha:0.45];
     pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.45];
     pcfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 14, 4, 14);
+    if (nl) {
+        // Vòng tròn chuyển màu tím → ngọc có biểu tượng bảng ghi + chữ "Dán số", nằm giữa ô
+        UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
+        UIImage *ic = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGContextRef c = ctx.CGContext;
+            CGContextAddEllipseInRect(c, CGRectMake(0, 0, 30, 30)); CGContextClip(c);
+            CGColorSpaceRef sp = CGColorSpaceCreateDeviceRGB();
+            CGGradientRef gr = CGGradientCreateWithColors(sp, (__bridge CFArrayRef)@[(id)QDHexC(0xA855F7).CGColor, (id)QDHexC(0x2DD4BF).CGColor], NULL);
+            CGContextDrawLinearGradient(c, gr, CGPointZero, CGPointMake(30, 30), 0);
+            CGGradientRelease(gr); CGColorSpaceRelease(sp);
+            UIImage *g = [[UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor];
+            [g drawInRect:CGRectMake(15 - g.size.width / 2, 15 - g.size.height / 2, g.size.width, g.size.height)];
+        }];
+        pcfg = [UIButtonConfiguration plainButtonConfiguration];
+        pcfg.image = [ic imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        pcfg.imagePadding = 9;
+        pcfg.attributedTitle = [[NSAttributedString alloc] initWithString:@"Dán số" attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:16 weight:UIFontWeightMedium], NSForegroundColorAttributeName: [UIColor colorWithWhite:0.88 alpha:1]}];
+    }
     UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
     [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];
     self.pasteView = pasteBtn;
     self.pasteView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.pasteView];
+    [self.content addSubview:self.pasteView];
     [NSLayoutConstraint activateConstraints:@[
-        [self.pasteView.centerXAnchor constraintEqualToAnchor:self.numberLabel.centerXAnchor],
-        [self.pasteView.centerYAnchor constraintEqualToAnchor:display.centerYAnchor],
-        [self.pasteView.heightAnchor constraintEqualToConstant:30],
+        [self.pasteView.centerXAnchor constraintEqualToAnchor:nl ? self.numBox.centerXAnchor : self.numberLabel.centerXAnchor],
+        [self.pasteView.centerYAnchor constraintEqualToAnchor:nl ? self.numBox.centerYAnchor : display.centerYAnchor],
+        [self.pasteView.heightAnchor constraintEqualToConstant:nl ? 44 : 30],
         [self.pasteView.widthAnchor constraintGreaterThanOrEqualToConstant:84],
     ]];
 
 
+    if (nl) [self buildNewExtras];
     [self refresh];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(settingsChanged)
-                                               name:QDSettingsChangedNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(labelsChanged)
-                                               name:QDLabelsChangedNotification object:nil];
+    [self refreshRecents];
+    [self refreshFavorites];
+}
 
-    if ([CNContactStore authorizationStatusForEntityType:CNEntityTypeContacts] == CNAuthorizationStatusNotDetermined) {
-        [self.store requestAccessForEntityType:CNEntityTypeContacts completionHandler:^(BOOL granted, NSError *e) {}];
+// Bố cục A2: tiêu đề Yêu thích + khung bo sau 10 vòng tròn + nút "Gần đây ›"
+- (void)buildNewExtras {
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    UIView *panel = [UIView new];
+    panel.backgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.165 alpha:1]);
+    panel.layer.cornerRadius = 18;
+    panel.layer.cornerCurve = kCACornerCurveContinuous;
+    panel.userInteractionEnabled = NO;
+    panel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.content insertSubview:panel belowSubview:self.favGrid];
+    UILabel *title = [UILabel new];
+    title.text = @"★ Yêu thích";
+    title.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBold];
+    title.textColor = UIColor.whiteColor;
+    UIButton *edit = [UIButton buttonWithType:UIButtonTypeSystem];
+    [edit setTitle:@"Sửa" forState:UIControlStateNormal];
+    edit.titleLabel.font = [UIFont systemFontOfSize:14];
+    edit.tintColor = UIColor.systemGreenColor;
+    [edit addTarget:self action:@selector(openRecentsTab) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *link = [UIButton buttonWithType:UIButtonTypeSystem];
+    [link setTitle:@"Gần đây ›" forState:UIControlStateNormal];
+    link.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    link.tintColor = UIColor.systemGreenColor;
+    [link addTarget:self action:@selector(openRecentsTab) forControlEvents:UIControlEventTouchUpInside];
+    self.recentsLink = link;
+    for (UIView *v in @[title, edit, link]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self.content addSubview:v]; }
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.topAnchor constraintEqualToAnchor:self.favGrid.topAnchor constant:-9],
+        [panel.bottomAnchor constraintEqualToAnchor:self.favGrid.bottomAnchor constant:7],
+        [panel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [panel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [title.bottomAnchor constraintEqualToAnchor:panel.topAnchor constant:-5],
+        [title.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:18],
+        [edit.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
+        [edit.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-18],
+        [link.centerYAnchor constraintEqualToAnchor:self.summaryButton.centerYAnchor],
+        [link.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    ]];
+}
+
+- (void)openRecentsTab {
+    UITabBarController *tabs = self.tabBarController;
+    for (NSUInteger i = 0; i < tabs.viewControllers.count; i++) {
+        UIViewController *vc = tabs.viewControllers[i];
+        UIViewController *root = [vc isKindOfClass:UINavigationController.class] ? ((UINavigationController *)vc).viewControllers.firstObject : vc;
+        if ([root isKindOfClass:RecentsViewController.class]) { tabs.selectedIndex = i; return; }
     }
 }
 
@@ -784,9 +1015,10 @@ static NSString *QDInitials(NSString *name) {
             [rowKeys addObject:b];
         }
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:rowKeys];
-        row.spacing = 26;
+        row.spacing = self.newLayout ? 24 : 26;
         [rows addObject:row];
     }
+    if (self.newLayout) { [self buildNewPadWithRows:rows]; return; }
 
     // Hàng dưới: (trống) – Gọi – Xoá
     UIView *spacer = [UIView new];
@@ -828,7 +1060,7 @@ static NSString *QDInitials(NSString *name) {
     pad.spacing = 12;
     pad.alignment = UIStackViewAlignmentCenter;
     pad.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:pad];
+    [self.content addSubview:pad];
     self.padStack = pad;
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
@@ -838,6 +1070,69 @@ static NSString *QDInitials(NSString *name) {
         [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-4],
     ]];
     [self buildSideButtonsAlongside:rows];
+}
+
+// Bố cục A2: 4 hàng phím + hàng dưới [cụm 2×2] [Gọi] [cụm 2×2]
+- (void)buildNewPadWithRows:(NSMutableArray *)rows {
+    CGFloat cs = round(kKey * 1.12);
+    UIButton *call = [UIButton buttonWithType:UIButtonTypeCustom];
+    call.backgroundColor = UIColor.systemGreenColor;
+    call.layer.cornerRadius = cs / 2;
+    call.layer.borderWidth = 4;
+    call.layer.borderColor = [UIColor colorWithWhite:0.85 alpha:1].CGColor;
+    call.tintColor = UIColor.whiteColor;
+    [call setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:cs * 0.4 weight:UIImageSymbolWeightMedium]] forState:UIControlStateNormal];
+    call.translatesAutoresizingMaskIntoConstraints = NO;
+    [call.widthAnchor constraintEqualToConstant:cs].active = YES;
+    [call.heightAnchor constraintEqualToConstant:cs].active = YES;
+    [call addTarget:self action:@selector(callTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    CGFloat is = 34;
+    QDSideButton *zalo = [QDSideButton iconWithSymbol:@"message.circle" color:QDHexC(0x0A84FF) size:is];
+    QDSideButton *sms = [QDSideButton iconWithSymbol:@"message" color:QDHexC(0x30D158) size:is];
+    QDSideButton *save = [QDSideButton iconWithSymbol:@"person.crop.circle.badge.plus" color:QDHexC(0xFF9F0A) size:is];
+    QDSideButton *lookup = [QDSideButton iconWithSymbol:@"globe" color:QDHexC(0x64D2FF) size:is];
+    QDSideButton *contacts = [QDSideButton iconWithSymbol:@"person.crop.circle" color:QDHexC(0xFF9F0A) size:is];
+    QDSideButton *copy = [QDSideButton iconWithSymbol:@"doc.on.doc" color:QDHexC(0xFFD60A) size:is];
+    QDSideButton *label = [QDSideButton iconWithSymbol:@"tag" color:QDHexC(0xFF375F) size:is];
+    QDSideButton *rec = [QDSideButton iconWithSymbol:@"waveform" color:QDHexC(0xFF6961) size:is];
+    [zalo addTarget:self action:@selector(sideZalo) forControlEvents:UIControlEventTouchUpInside];
+    [sms addTarget:self action:@selector(sideSMS) forControlEvents:UIControlEventTouchUpInside];
+    [save addTarget:self action:@selector(sideSave) forControlEvents:UIControlEventTouchUpInside];
+    [lookup addTarget:self action:@selector(sideLookup) forControlEvents:UIControlEventTouchUpInside];
+    [contacts addTarget:self action:@selector(pickContact) forControlEvents:UIControlEventTouchUpInside];
+    [copy addTarget:self action:@selector(sideCopy) forControlEvents:UIControlEventTouchUpInside];
+    [label addTarget:self action:@selector(sideLabel) forControlEvents:UIControlEventTouchUpInside];
+    [rec addTarget:self action:@selector(sideRecordings) forControlEvents:UIControlEventTouchUpInside];
+    self.sideButtons = @[zalo, sms, save, lookup, contacts, copy, label, rec];
+    self.labelButton = label;
+    UIStackView *(^grid)(NSArray *) = ^UIStackView *(NSArray *b) {
+        UIStackView *r1 = [[UIStackView alloc] initWithArrangedSubviews:@[b[0], b[1]]]; r1.spacing = 8;
+        UIStackView *r2 = [[UIStackView alloc] initWithArrangedSubviews:@[b[2], b[3]]]; r2.spacing = 8;
+        UIStackView *g = [[UIStackView alloc] initWithArrangedSubviews:@[r1, r2]];
+        g.axis = UILayoutConstraintAxisVertical; g.spacing = 8;
+        return g;
+    };
+    UIStackView *bottom = [[UIStackView alloc] initWithArrangedSubviews:@[grid(@[zalo, sms, save, lookup]), call, grid(@[contacts, copy, label, rec])]];
+    bottom.spacing = 20;
+    bottom.alignment = UIStackViewAlignmentCenter;
+    [rows addObject:bottom];
+
+    UIStackView *pad = [[UIStackView alloc] initWithArrangedSubviews:rows];
+    pad.axis = UILayoutConstraintAxisVertical;
+    pad.spacing = 10;
+    pad.alignment = UIStackViewAlignmentCenter;
+    pad.translatesAutoresizingMaskIntoConstraints = NO;
+    [pad setCustomSpacing:12 afterView:rows[3]];
+    [self.content addSubview:pad];
+    self.padStack = pad;
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-14],
+        [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-8],
+    ]];
+    [self updateSideButtons];
 }
 
 // 6 ô chức năng: trái Zalo / Tin nhắn / Lưu DB, phải Gọi lại / Chép số / Nhãn
@@ -875,7 +1170,7 @@ static NSString *QDInitials(NSString *name) {
         st.distribution = UIStackViewDistributionEqualCentering;
         st.alignment = UIStackViewAlignmentCenter;
         st.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.view addSubview:st];
+        [self.content addSubview:st];
         return st;
     };
     self.sideLeft = col(@[lastCall, zalo, sms, save, lookup]);
@@ -883,8 +1178,8 @@ static NSString *QDInitials(NSString *name) {
     UIView *firstRow = rows.firstObject, *lastDigitRow = rows[3];
     // Nằm giữa khoảng trống hai bên phím số, trải dọc từ hàng 1 tới hàng 4
     UILayoutGuide *gl = [UILayoutGuide new], *gr = [UILayoutGuide new];
-    [self.view addLayoutGuide:gl];
-    [self.view addLayoutGuide:gr];
+    [self.content addLayoutGuide:gl];
+    [self.content addLayoutGuide:gr];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [gl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
@@ -1044,6 +1339,7 @@ static NSString *QDInitials(NSString *name) {
 - (void)labelsChanged { [self refresh]; [self refreshRecents]; }
 
 - (void)settingsChanged {
+    if (QDNewDialLayout() != self.newLayout) { [self buildUI]; return; }
     [self buildPad];
     [self refresh];
     [self refreshRecents];
@@ -1051,9 +1347,9 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)refreshRecents {
     [self updateSummary];
-    BOOL compact = QDSettingChipLayout() == 1;
-    // 3 cột: 4 số → 1 hàng, 6 → 2 hàng, 8 → 3 hàng (9 ô)
-    NSInteger showRows = compact ? MAX(1, (QDSettingRecentCount() + 1) / 3) : QDSettingRecentCount() / 2;
+    BOOL compact = self.newLayout || QDSettingChipLayout() == 1;
+    // 3 cột: 4 số → 1 hàng, 6 → 2 hàng, 8 → 3 hàng (9 ô). Bố cục A2: luôn 9 ô
+    NSInteger showRows = self.newLayout ? 3 : (compact ? MAX(1, (QDSettingRecentCount() + 1) / 3) : QDSettingRecentCount() / 2);
     NSInteger want = compact ? showRows * 3 : QDSettingRecentCount();
     NSMutableArray<QDCall *> *picked = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
@@ -1265,6 +1561,12 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if (self.numBox) {
+        [CATransaction begin]; [CATransaction setDisableActions:YES];
+        self.numBoxBorder.frame = self.numBox.bounds;
+        ((CAShapeLayer *)self.numBoxBorder.mask).path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.numBox.bounds, 0.75, 0.75) cornerRadius:26.25].CGPath;
+        [CATransaction commit];
+    }
     // Chiều ngang 8 số gần đây: thu vào giữa theo %
     CGFloat w = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32;
     CGFloat inset = 16 + floor(w * (1 - QDSettingChipWidth() / 100.0) / 2);
@@ -1294,6 +1596,14 @@ static NSString *QDInitials(NSString *name) {
             f.circle.layer.borderColor = UIColor.systemGreenColor.CGColor;
             f.nameLabel.text = name;
             f.nameLabel.textColor = [UIColor colorWithWhite:0.87 alpha:1];
+            if (self.newLayout) {
+                UIColor *fc = QDFavColor(f.tag);
+                [f setNeonColor:fc size:40];
+                f.circle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+                f.circle.textColor = fc;
+                f.circle.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
+                f.nameLabel.font = [UIFont systemFontOfSize:11];
+            } else [f setNeonColor:nil size:34];
         } else {
             f.name = nil;
             f.circle.text = @"+";
@@ -1302,6 +1612,8 @@ static NSString *QDInitials(NSString *name) {
             f.circle.backgroundColor = UIColor.clearColor;
             f.circle.layer.borderColor = [UIColor colorWithWhite:0.3 alpha:1].CGColor;
             f.nameLabel.text = @" ";
+            [f setNeonColor:nil size:self.newLayout ? 40 : 34];
+            f.circle.layer.borderWidth = 1.5;
         }
     }
 }
@@ -1351,9 +1663,10 @@ static NSString *QDInitials(NSString *name) {
         attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: [UIColor colorWithWhite:0.78 alpha:1]}]];
     [t appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%ld nhỡ", (long)missed]
         attributes:@{NSFontAttributeName: b, NSForegroundColorAttributeName: missed ? UIColor.systemRedColor : [UIColor colorWithWhite:0.78 alpha:1]}]];
-    [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"  ›"
+    if (!self.newLayout) [t appendAttributedString:[[NSAttributedString alloc] initWithString:@"  ›"
         attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
     UIButtonConfiguration *cfg = self.summaryButton.configuration;
+    if (self.newLayout) { cfg.baseBackgroundColor = UIColor.clearColor; cfg.contentInsets = NSDirectionalEdgeInsetsMake(3, 6, 3, 6); }
     cfg.attributedTitle = t;
     cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     cfg.background.cornerRadius = QDSettingSummaryRadius();
@@ -1523,6 +1836,16 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
     NSString *carrier = QDCarrierFor(self.number);
     NSString *tag = QDLabelFor(self.number);
     self.infoLabel.text = tag ? [NSString stringWithFormat:@"%@ · #%@", carrier ?: @"", tag] : (carrier ?: @" ");
+    if (self.newLayout) {
+        // Nhà mạng nằm trong nhãn trái của ô số; dòng dưới chỉ còn tên / nhãn
+        UIColor *cc = carrier ? (QDCarrierColor(carrier) ?: UIColor.systemGreenColor) : UIColor.clearColor;
+        self.carrierPill.text = carrier ?: @"";
+        self.carrierPill.textColor = cc;
+        self.carrierPill.layer.borderColor = [cc colorWithAlphaComponent:0.5].CGColor;
+        self.carrierPill.alpha = (!empty && carrier) ? 1 : 0;
+        self.numberLabel.alpha = empty ? 0 : 1;
+        self.infoLabel.text = tag ? [@"#" stringByAppendingString:tag] : @" ";
+    }
 
     NSArray *sug = [[QDStore shared] bestSuggestionForDigits:self.number];
     self.suggestNumber = sug[1];
@@ -1536,6 +1859,7 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
         self.suggestButton.alpha = 0;
         self.suggestButton.userInteractionEnabled = NO;
     }
+    if (self.newLayout) self.infoLabel.alpha = sug ? 0 : 1;
 
     NSUInteger token = ++self.lookupToken;
     NSString *n = QDNormalizeVN(self.number);
@@ -1548,7 +1872,7 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
         NSString *name = c ? [CNContactFormatter stringFromContact:c style:CNContactFormatterStyleFullName] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (token != self.lookupToken || !name.length) return;
-            self.infoLabel.text = carrier ? [NSString stringWithFormat:@"%@ · %@", name, carrier] : name;
+            self.infoLabel.text = self.newLayout ? name : (carrier ? [NSString stringWithFormat:@"%@ · %@", name, carrier] : name);
         });
     });
 }
