@@ -18,6 +18,18 @@ static UIColor *hexColor(uint32_t v) {
     return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
 }
 
+// Giao diện mới (đồng bộ Bàn phím bố cục A2) — cùng công tắc "set.dialLayout"
+static BOOL QDRecNewUI(void) {
+    id v = [NSUserDefaults.standardUserDefaults objectForKey:@"set.dialLayout"];
+    return v ? [v boolValue] : YES;
+}
+static UIColor *QDRecTeal(void) { return hexColor(0x2DD4BF); }
+static UIColor *QDRecPurple(void) { return hexColor(0xA855F7); }
+static UIColor *QDRecFavColor(NSInteger i) {
+    static uint32_t c[] = {0x30D158, 0x0A84FF, 0xFF9F0A, 0xBF5AF2, 0xFF375F, 0x64D2FF, 0xFFD60A, 0x2DD4BF, 0xFF453A, 0x5E5CE6};
+    return hexColor(c[((i % 10) + 10) % 10]);
+}
+
 static UIColor *colorForCall(QDCall *c) {
     switch (c.kind) {
         case QDCallMissed:    return UIColor.systemRedColor;
@@ -51,6 +63,10 @@ static NSString *foldVN(NSString *s) {
 @interface QDFavSlot : UIControl
 @property (nonatomic, strong) UILabel *circle;
 @property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, strong) NSLayoutConstraint *cw, *ch, *nh;
+@property (nonatomic, strong) CAGradientLayer *ring;
+@property (nonatomic, strong) CALayer *glow;
+- (void)setNeon:(UIColor *)c;
 @end
 
 @implementation QDFavSlot
@@ -74,13 +90,13 @@ static NSString *foldVN(NSString *s) {
         [NSLayoutConstraint activateConstraints:@[
             [_circle.topAnchor constraintEqualToAnchor:self.topAnchor],
             [_circle.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [_circle.widthAnchor constraintEqualToConstant:46],
-            [_circle.heightAnchor constraintEqualToConstant:46],
+            (_cw = [_circle.widthAnchor constraintEqualToConstant:46]),
+            (_ch = [_circle.heightAnchor constraintEqualToConstant:46]),
             [_nameLabel.topAnchor constraintEqualToAnchor:_circle.bottomAnchor constant:4],
             [_nameLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
             [_nameLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [_nameLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-            [_nameLabel.heightAnchor constraintEqualToConstant:15],   // cố định để tên không bị hàng dưới đè
+            (_nh = [_nameLabel.heightAnchor constraintEqualToConstant:15]),   // cố định để tên không bị hàng dưới đè
         ]];
         [_nameLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
     }
@@ -89,6 +105,40 @@ static NSString *foldVN(NSString *s) {
 - (void)setHighlighted:(BOOL)h {
     [super setHighlighted:h];
     self.alpha = h ? 0.5 : 1;
+}
+// Vòng viền chuyển màu (màu riêng → ngọc) phát sáng, giống Bàn phím
+- (void)setNeon:(UIColor *)c {
+    self.cw.constant = self.ch.constant = 36;
+    self.circle.layer.cornerRadius = 18;
+    self.nh.constant = 13;
+    self.nameLabel.font = [UIFont systemFontOfSize:10];
+    if (!c) { [self.ring removeFromSuperlayer]; [self.glow removeFromSuperlayer]; self.ring = nil; self.glow = nil; self.circle.layer.borderWidth = 1.5; return; }
+    self.circle.layer.borderWidth = 0;
+    if (!self.ring) {
+        self.glow = [CALayer layer];
+        self.glow.shadowOffset = CGSizeZero; self.glow.shadowRadius = 5; self.glow.shadowOpacity = 0.55;
+        [self.layer insertSublayer:self.glow atIndex:0];
+        self.ring = [CAGradientLayer layer];
+        self.ring.type = kCAGradientLayerConic;
+        self.ring.startPoint = CGPointMake(0.5, 0.5); self.ring.endPoint = CGPointMake(0.5, 0);
+        CAShapeLayer *m = [CAShapeLayer layer];
+        m.fillColor = UIColor.clearColor.CGColor; m.strokeColor = UIColor.blackColor.CGColor; m.lineWidth = 2;
+        self.ring.mask = m;
+        [self.layer addSublayer:self.ring];
+    }
+    self.ring.colors = @[(id)c.CGColor, (id)QDRecTeal().CGColor, (id)c.CGColor];
+    self.glow.shadowColor = c.CGColor;
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (!self.ring) return;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    CGRect r = CGRectInset(self.circle.frame, -2, -2);
+    self.ring.frame = r; self.glow.frame = r;
+    ((CAShapeLayer *)self.ring.mask).path = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(CGRectMake(0, 0, r.size.width, r.size.height), 1, 1)].CGPath;
+    self.glow.shadowPath = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, r.size.width, r.size.height)].CGPath;
+    [CATransaction commit];
 }
 @end
 
@@ -152,6 +202,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 @property (nonatomic) NSInteger selectedSegmentIndex;
 @property (nonatomic, strong) NSArray<UIButton *> *buttons;
 @property (nonatomic, strong) NSArray<UIColor *> *colors;
+@property (nonatomic) BOOL flat;     // kiểu mới: 1 thanh nền chung, ô chọn viền ngọc
 - (instancetype)initWithItems:(NSArray<NSString *> *)items;
 - (void)setColor:(UIColor *)c atIndex:(NSUInteger)i;
 @end
@@ -203,6 +254,21 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     [self sendActionsForControlEvents:UIControlEventValueChanged];
 }
 - (void)restyle {
+    if (self.flat) {
+        self.backgroundColor = [UIColor colorWithWhite:0.165 alpha:1];
+        self.layer.cornerRadius = 11;
+        UIColor *t = QDRecTeal();
+        for (UIButton *b in self.buttons) {
+            BOOL on = b.tag == self.selectedSegmentIndex;
+            [b setTitleColor:on ? t : [UIColor colorWithWhite:0.7 alpha:1] forState:UIControlStateNormal];
+            b.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:on ? UIFontWeightBold : UIFontWeightMedium];
+            b.layer.cornerRadius = 8;
+            b.layer.borderColor = (on ? [t colorWithAlphaComponent:0.7] : UIColor.clearColor).CGColor;
+            b.backgroundColor = on ? [UIColor colorWithRed:0x1D / 255.0 green:0x1A / 255.0 blue:0x24 / 255.0 alpha:1] : UIColor.clearColor;
+            QDGlow(b, t, NO);
+        }
+        return;
+    }
     for (UIButton *b in self.buttons) {
         UIColor *c = self.colors[b.tag];
         BOOL on = b.tag == self.selectedSegmentIndex;
@@ -226,6 +292,12 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 @property (nonatomic, strong) UILabel *detail;
 @property (nonatomic, strong) UIButton *rec;      // ▶ nghe ghi âm (Ghi âm XS)
 @property (nonatomic, strong) NSLayoutConstraint *titleBeforeRec;   // bật khi có nút ▶
+@property (nonatomic, strong) UIView *icon;            // kiểu mới: ô tròn chiều gọi
+@property (nonatomic, strong) UIImageView *iconArrow;
+@property (nonatomic, strong) UILabel *iconText;
+@property (nonatomic, strong) CAGradientLayer *iconFill;
+@property (nonatomic, strong) NSLayoutConstraint *titleAfterDot, *titleAfterIcon;
+- (void)setKindColor:(UIColor *)c symbol:(NSString *)sym text:(NSString *)t style:(NSInteger)st;
 @end
 
 @implementation QDCallCell
@@ -260,7 +332,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             [_dot.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
             [_dot.widthAnchor constraintEqualToConstant:9],
             [_dot.heightAnchor constraintEqualToConstant:9],
-            [_title.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:12],
+            (_titleAfterDot = [_title.leadingAnchor constraintEqualToAnchor:_dot.trailingAnchor constant:12]),
             [_title.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:9],
             [_title.trailingAnchor constraintLessThanOrEqualToAnchor:_time.leadingAnchor constant:-8],
             [_sub.leadingAnchor constraintEqualToAnchor:_title.leadingAnchor],
@@ -282,8 +354,61 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         hug1.priority = 700; hug2.priority = 700;
         hug1.active = hug2.active = YES;
         _titleBeforeRec = [_title.trailingAnchor constraintLessThanOrEqualToAnchor:_rec.leadingAnchor constant:-4];
+
+        _icon = [UIView new];
+        _icon.layer.cornerRadius = 18;
+        _icon.hidden = YES;
+        _iconFill = [CAGradientLayer layer];
+        _iconFill.cornerRadius = 18;
+        _iconFill.frame = CGRectMake(0, 0, 36, 36);
+        [_icon.layer addSublayer:_iconFill];
+        _iconArrow = [UIImageView new];
+        _iconArrow.contentMode = UIViewContentModeCenter;
+        _iconText = [UILabel new];
+        _iconText.font = [UIFont systemFontOfSize:6.5 weight:UIFontWeightHeavy];
+        _iconText.textAlignment = NSTextAlignmentCenter;
+        for (UIView *v in @[_iconArrow, _iconText]) { v.translatesAutoresizingMaskIntoConstraints = NO; [_icon addSubview:v]; }
+        _icon.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.contentView addSubview:_icon];
+        [NSLayoutConstraint activateConstraints:@[
+            [_icon.leadingAnchor constraintEqualToAnchor:m.leadingAnchor constant:-4],
+            [_icon.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [_icon.widthAnchor constraintEqualToConstant:36], [_icon.heightAnchor constraintEqualToConstant:36],
+            [_iconArrow.centerXAnchor constraintEqualToAnchor:_icon.centerXAnchor],
+            [_iconArrow.centerYAnchor constraintEqualToAnchor:_icon.centerYAnchor constant:-4],
+            [_iconText.centerXAnchor constraintEqualToAnchor:_icon.centerXAnchor],
+            [_iconText.topAnchor constraintEqualToAnchor:_iconArrow.bottomAnchor constant:1],
+        ]];
+        _titleAfterIcon = [_title.leadingAnchor constraintEqualToAnchor:_icon.trailingAnchor constant:10];
     }
     return self;
+}
+// 0 nền mờ chuyển màu · 1 viền neon phát sáng · 2 nút đặc 3D
+- (void)setKindColor:(UIColor *)c symbol:(NSString *)sym text:(NSString *)t style:(NSInteger)st {
+    self.icon.hidden = NO; self.dot.hidden = YES;
+    self.titleAfterDot.active = NO; self.titleAfterIcon.active = YES;
+    BOOL solid = st == 2;
+    self.iconArrow.image = [UIImage systemImageNamed:sym withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightHeavy]];
+    self.iconArrow.tintColor = solid ? UIColor.whiteColor : c;
+    self.iconText.text = t;
+    self.iconText.textColor = solid ? UIColor.whiteColor : (st == 1 ? c : [UIColor colorWithWhite:0.88 alpha:1]);
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    if (st == 0) {
+        self.iconFill.colors = @[(id)[c colorWithAlphaComponent:0.35].CGColor, (id)[c colorWithAlphaComponent:0.07].CGColor];
+        self.iconFill.startPoint = CGPointZero; self.iconFill.endPoint = CGPointMake(1, 1);
+        self.icon.layer.borderWidth = 1; self.icon.layer.borderColor = [c colorWithAlphaComponent:0.6].CGColor;
+        self.icon.layer.shadowOpacity = 0;
+    } else if (st == 1) {
+        self.iconFill.colors = @[(id)[UIColor colorWithWhite:0.11 alpha:1].CGColor, (id)[UIColor colorWithWhite:0.11 alpha:1].CGColor];
+        self.icon.layer.borderWidth = 1.5; self.icon.layer.borderColor = c.CGColor;
+        self.icon.layer.shadowColor = c.CGColor; self.icon.layer.shadowOffset = CGSizeZero; self.icon.layer.shadowRadius = 5; self.icon.layer.shadowOpacity = 0.7;
+    } else {
+        self.iconFill.colors = @[(id)c.CGColor, (id)[c colorWithAlphaComponent:0.55].CGColor];
+        self.iconFill.startPoint = CGPointMake(0.3, 0.2); self.iconFill.endPoint = CGPointMake(0.8, 1);
+        self.icon.layer.borderWidth = 0;
+        self.icon.layer.shadowColor = c.CGColor; self.icon.layer.shadowOffset = CGSizeMake(0, 2); self.icon.layer.shadowRadius = 4; self.icon.layer.shadowOpacity = 0.45;
+    }
+    [CATransaction commit];
 }
 @end
 
@@ -576,6 +701,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 @property (nonatomic, strong) NSDate *filterDay;                  // nil = không lọc ngày
 @property (nonatomic, strong) UIButton *dayBtn, *monthBtn, *yearBtn, *todayBtn, *clearDayBtn;
 @property (nonatomic, strong) NSArray<QDCall *> *dayRaw, *dayGrouped, *dayMerged;
+@property (nonatomic, strong) UIView *searchBorder;
+@property (nonatomic, strong) CAGradientLayer *searchBorderGrad;
 @end
 
 @implementation RecentsViewController
@@ -643,13 +770,27 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         [rows addObject:row];
     }
     self.slots = slots;
+    BOOL nu = QDRecNewUI();
     UIStackView *grid = [[UIStackView alloc] initWithArrangedSubviews:rows];
     grid.axis = UILayoutConstraintAxisVertical;
-    grid.spacing = 10;
+    grid.spacing = nu ? 4 : 10;
     grid.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:grid];
+    if (nu) {
+        UIView *panel = [UIView new];
+        panel.backgroundColor = QDAppPanelColor([UIColor colorWithWhite:0.165 alpha:1]);
+        panel.layer.cornerRadius = 16;
+        panel.layer.cornerCurve = kCACornerCurveContinuous;
+        panel.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:panel];
+        [self.view addSubview:grid];
+        [NSLayoutConstraint activateConstraints:@[
+            [panel.topAnchor constraintEqualToAnchor:grid.topAnchor constant:-7], [panel.bottomAnchor constraintEqualToAnchor:grid.bottomAnchor constant:6],
+            [panel.leadingAnchor constraintEqualToAnchor:grid.leadingAnchor constant:-2], [panel.trailingAnchor constraintEqualToAnchor:grid.trailingAnchor constant:2],
+        ]];
+    } else [self.view addSubview:grid];
 
-    self.filter = [[QDNeonSegment alloc] initWithItems:@[@"Tất cả", @"Gọi đi", @"Gọi đến", @"Nhỡ", @"Qua app"]];
+    self.filter = [[QDNeonSegment alloc] initWithItems:nu ? @[@"Tất cả", @"Đi", @"Đến", @"Nhỡ", @"App"] : @[@"Tất cả", @"Gọi đi", @"Gọi đến", @"Nhỡ", @"Qua app"]];
+    self.filter.flat = nu;
     [self.filter setColor:QDSettingColorAll() atIndex:0];
     [self.filter setColor:UIColor.systemBlueColor atIndex:1];
     [self.filter setColor:UIColor.systemGreenColor atIndex:2];
@@ -682,7 +823,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     [self.view addSubview:self.searchField];
     [self.view addSubview:self.lineTop];
     [self.view addSubview:self.lineBottom];
-    [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
+    if (!nu) [dateRow.heightAnchor constraintEqualToConstant:32].active = YES;
 
     self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     if (@available(iOS 15.0, *)) self.table.sectionHeaderTopPadding = 0;
@@ -708,7 +849,40 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     [self.view addSubview:statsBar];
 
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
+    if (nu) {
+        // Thứ tự mới: Yêu thích → ô tìm → lọc → ngày; bỏ 2 vạch kẻ
+        self.lineTop.hidden = self.lineBottom.hidden = YES;
+        UIView *sb = [UIView new];   // viền tím → ngọc quanh ô tìm
+        sb.userInteractionEnabled = NO;
+        sb.translatesAutoresizingMaskIntoConstraints = NO;
+        CAGradientLayer *g = [CAGradientLayer layer];
+        g.colors = @[(id)QDRecPurple().CGColor, (id)QDRecTeal().CGColor];
+        g.startPoint = CGPointMake(0, 0.5); g.endPoint = CGPointMake(1, 0.5);
+        CAShapeLayer *mk = [CAShapeLayer layer];
+        mk.fillColor = UIColor.clearColor.CGColor; mk.strokeColor = UIColor.blackColor.CGColor; mk.lineWidth = 1.3;
+        g.mask = mk;
+        [sb.layer addSublayer:g];
+        self.searchBorder = sb; self.searchBorderGrad = g;
+        [self.view addSubview:sb];
+        [NSLayoutConstraint activateConstraints:@[
+            [grid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+            [grid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:14],
+            [grid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-14],
+            [self.searchField.topAnchor constraintEqualToAnchor:grid.bottomAnchor constant:16],
+            [self.searchField.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+            [sb.topAnchor constraintEqualToAnchor:self.searchField.topAnchor], [sb.bottomAnchor constraintEqualToAnchor:self.searchField.bottomAnchor],
+            [sb.leadingAnchor constraintEqualToAnchor:self.searchField.leadingAnchor], [sb.trailingAnchor constraintEqualToAnchor:self.searchField.trailingAnchor],
+            [self.filter.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:8],
+            [self.filter.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+            [self.filter.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+            [dateRow.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:6],
+            [dateRow.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+            [dateRow.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+            [self.table.topAnchor constraintEqualToAnchor:dateRow.bottomAnchor constant:6],
+        ]];
+        [dateRow.heightAnchor constraintEqualToConstant:28].active = YES;
+        dateRow.spacing = 6;
+    } else [NSLayoutConstraint activateConstraints:@[
         [grid.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
         [grid.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [grid.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
@@ -729,6 +903,8 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         [self.lineBottom.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.lineBottom.heightAnchor constraintEqualToConstant:1],
         [self.table.topAnchor constraintEqualToAnchor:self.lineBottom.bottomAnchor constant:2],
+    ]];
+    [NSLayoutConstraint activateConstraints:@[
         [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.table.bottomAnchor constraintEqualToAnchor:statsBar.topAnchor],
@@ -835,6 +1011,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 // Viền neon: mỗi ô một màu, sáng lên khi đang lọc
 - (UIColor *)pillColor:(UIButton *)b {
+    if (QDRecNewUI()) return QDRecTeal();
     if (b == self.dayBtn)   return UIColor.systemOrangeColor;
     if (b == self.monthBtn) return UIColor.systemPinkColor;
     if (b == self.yearBtn)  return [UIColor colorWithRed:0.776 green:0.957 blue:0.196 alpha:1];
@@ -845,12 +1022,13 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     UIColor *c = [self pillColor:b];
     UIButtonConfiguration *cfg = b.configuration;
     cfg.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{
-        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:15 weight:on ? UIFontWeightBold : UIFontWeightMedium],
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:QDRecNewUI() ? 13 : 15 weight:on ? UIFontWeightBold : UIFontWeightMedium],
         NSForegroundColorAttributeName: c }];
-    if (b != self.todayBtn)
+    if (b != self.todayBtn && !QDRecNewUI())
         cfg.image = [UIImage systemImageNamed:@"calendar" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightMedium]];
     cfg.baseForegroundColor = c;
-    cfg.background.strokeColor = [c colorWithAlphaComponent:on ? 1 : 0.55];
+    cfg.background.strokeColor = QDRecNewUI() ? (on || b == self.todayBtn ? c : [UIColor colorWithWhite:0.32 alpha:1]) : [c colorWithAlphaComponent:on ? 1 : 0.55];
+    if (QDRecNewUI()) { cfg.background.cornerRadius = 9; if (!on && b != self.todayBtn) cfg.attributedTitle = [[NSAttributedString alloc] initWithString:t attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium], NSForegroundColorAttributeName: [UIColor colorWithWhite:0.7 alpha:1]}]; }
     cfg.background.backgroundColor = on ? [c colorWithAlphaComponent:0.18] : UIColor.clearColor;
     b.configuration = cfg;
     QDGlow(b, c, on);
@@ -1077,6 +1255,12 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    if (self.searchBorder) {
+        [CATransaction begin]; [CATransaction setDisableActions:YES];
+        self.searchBorderGrad.frame = self.searchBorder.bounds;
+        ((CAShapeLayer *)self.searchBorderGrad.mask).path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.searchBorder.bounds, 0.65, 0.65) cornerRadius:self.searchField.layer.cornerRadius].CGPath;
+        [CATransaction commit];
+    }
     CGFloat full = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 24;
     CGFloat w = round(full * QDSettingSearchWidth() / 100.0);
     if (self.searchW && self.searchW.constant != w) self.searchW.constant = w;
@@ -1160,6 +1344,32 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     cell.detail.text = c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, detail] : detail;
     cell.accessoryType = UITableViewCellAccessoryDetailButton;
     cell.tintColor = UIColor.systemGreenColor;
+    if (QDRecNewUI()) {
+        // Ô tròn chiều gọi: ĐI xanh lá · ĐẾN xanh dương · NHỠ đỏ · APP ngọc
+        UIColor *kc; NSString *sym, *txt;
+        if (c.kind == QDCallMissed) { kc = hexColor(0xFF453A); sym = @"xmark"; txt = @"NHỠ"; }
+        else if (c.app) { kc = hexColor(0x64D2FF); sym = @"bubble.left.fill"; txt = @"APP"; }
+        else if (c.kind == QDCallIn) { kc = hexColor(0x0A84FF); sym = @"arrow.down.left"; txt = @"ĐẾN"; }
+        else { kc = hexColor(0x30D158); sym = @"arrow.up.right"; txt = @"ĐI"; }
+        id st = [NSUserDefaults.standardUserDefaults objectForKey:@"set.recIcon"];
+        [cell setKindColor:kc symbol:sym text:txt style:st ? [st integerValue] : 0];
+        cell.title.textColor = labelTitle ? UIColor.systemPinkColor : (c.kind == QDCallMissed ? hexColor(0xFF6B61) : UIColor.whiteColor);
+        cell.tintColor = QDRecTeal();
+        // Tên nhà mạng / app tô màu riêng
+        NSMutableAttributedString *sub2 = [cell.sub.attributedText mutableCopy];
+        NSString *carrierName = c.app ?: carrier;
+        UIColor *cc = carrierName ? QDCarrierColor(carrierName) : nil;
+        NSRange r = carrierName ? [sub2.string rangeOfString:carrierName] : NSMakeRange(NSNotFound, 0);
+        if (cc && r.location != NSNotFound) {
+            [sub2 addAttribute:NSForegroundColorAttributeName value:cc range:r];
+            [sub2 addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:cell.sub.font.pointSize weight:UIFontWeightBold] range:r];
+        }
+        if (showNum && c.number.length) [sub2 addAttribute:NSForegroundColorAttributeName value:UIColor.secondaryLabelColor range:NSMakeRange(0, MIN(sub2.length, QDFormatNumber(c.number).length))];
+        cell.sub.attributedText = sub2;
+    } else {
+        cell.icon.hidden = YES; cell.dot.hidden = NO;
+        cell.titleAfterIcon.active = NO; cell.titleAfterDot.active = YES;
+    }
     cell.detail.textColor = UIColor.secondaryLabelColor;
 
     // ▶ nếu cuộc gọi có ghi âm trong Ghi âm XS
@@ -1318,6 +1528,14 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             s.circle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
             s.nameLabel.text = name;
             s.nameLabel.textColor = UIColor.labelColor;
+            if (QDRecNewUI()) {
+                UIColor *fc = QDRecFavColor(s.tag);
+                [s setNeon:fc];
+                s.circle.textColor = fc;
+                s.circle.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
+                s.circle.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+                s.nameLabel.textColor = [UIColor colorWithWhite:0.82 alpha:1];
+            }
         } else {
             s.circle.text = @"+";
             s.circle.textColor = UIColor.secondaryLabelColor;
@@ -1326,6 +1544,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             s.circle.font = [UIFont systemFontOfSize:22 weight:UIFontWeightLight];
             s.nameLabel.text = @"Thêm";
             s.nameLabel.textColor = UIColor.secondaryLabelColor;
+            if (QDRecNewUI()) { [s setNeon:nil]; s.circle.font = [UIFont systemFontOfSize:18 weight:UIFontWeightLight]; }
         }
     }
 }

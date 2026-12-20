@@ -880,23 +880,11 @@ static NSString *QDInitials(NSString *name) {
     pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.45];
     pcfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 14, 4, 14);
     if (nl) {
-        // Vòng tròn chuyển màu tím → ngọc có biểu tượng bảng ghi + chữ "Dán số", nằm giữa ô
-        UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
-        UIImage *ic = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-            CGContextRef c = ctx.CGContext;
-            CGContextAddEllipseInRect(c, CGRectMake(0, 0, 30, 30)); CGContextClip(c);
-            CGColorSpaceRef sp = CGColorSpaceCreateDeviceRGB();
-            CGGradientRef gr = CGGradientCreateWithColors(sp, (__bridge CFArrayRef)@[(id)QDHexC(0xA855F7).CGColor, (id)QDHexC(0x2DD4BF).CGColor], NULL);
-            CGContextDrawLinearGradient(c, gr, CGPointZero, CGPointMake(30, 30), 0);
-            CGGradientRelease(gr); CGColorSpaceRelease(sp);
-            UIImage *g = [[UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:UIColor.whiteColor];
-            [g drawInRect:CGRectMake(15 - g.size.width / 2, 15 - g.size.height / 2, g.size.width, g.size.height)];
-        }];
+        // Chỉ còn icon dán nhỏ, mờ, nằm giữa ô (không chữ, không nền)
         pcfg = [UIButtonConfiguration plainButtonConfiguration];
-        pcfg.image = [ic imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
-        pcfg.imagePadding = 8;
-        pcfg.contentInsets = NSDirectionalEdgeInsetsMake(2, 8, 2, 8);
-        pcfg.attributedTitle = [[NSAttributedString alloc] initWithString:@"Dán số" attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:16 weight:UIFontWeightMedium], NSForegroundColorAttributeName: [UIColor colorWithWhite:0.88 alpha:1]}];
+        pcfg.image = [UIImage systemImageNamed:@"doc.on.clipboard" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightRegular]];
+        pcfg.baseForegroundColor = [UIColor colorWithWhite:1 alpha:0.38];
+        pcfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 30, 4, 30);
     }
     UIButton *pasteBtn = [UIButton buttonWithConfiguration:pcfg primaryAction:nil];
     [pasteBtn addTarget:self action:@selector(pasteFromClipboard) forControlEvents:UIControlEventTouchUpInside];

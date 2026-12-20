@@ -54,7 +54,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
         case QDSecChips: return 7;
-        case QDSecLayout: return 8;
+        case QDSecLayout: return 9;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
@@ -295,6 +295,30 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecLayout:
+            if (ip.row == 8) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Icon chiều gọi ở tab Gần đây";
+                NSArray *names = @[@"Nền mờ", @"Viền neon", @"Đặc 3D"];
+                id v = [NSUserDefaults.standardUserDefaults objectForKey:@"set.recIcon"];
+                NSInteger cur = v ? MAX(0, MIN(2, [v integerValue])) : 0;
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSInteger k = 0; k < 3; k++) {
+                    UIAction *a = [UIAction actionWithTitle:names[k] image:nil identifier:nil handler:^(UIAction *x) {
+                        QDSettingSet(@"set.recIcon", @(k));
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecLayout] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = k == cur ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[names[cur] stringByAppendingString:@" ▾"] forState:UIControlStateNormal];
+                b.menu = [UIMenu menuWithTitle:@"Icon chiều gọi" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                return cell;
+            }
             if (ip.row == 7) {
                 id v = [NSUserDefaults.standardUserDefaults objectForKey:@"set.dialLayout"];
                 return [self switchCell:@"Bàn phím bố cục mới (Yêu thích vòng sáng, 9 số gần đây)" key:@"set.dialLayout" on:v ? [v boolValue] : YES];
