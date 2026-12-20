@@ -35,4 +35,6 @@ typedef NS_ENUM(NSInteger, QDCallKind) {
 - (NSArray<NSString *> *)bestSuggestionForDigits:(NSString *)digits;   // @[tên, số] hoặc nil
 @end
 
-NSString *QDHandleSource(void);   // thông tin chẩn đoán: mã gọi qua app lấy từ đâu
+NSString *QDHandleSource(void);
+NSInteger QDArchiveLimit(void);   // số cuộc gọi lưu riêng tối đa (mặc định 500)
+void QDArchiveClear(void);   // thông tin chẩn đoán: mã gọi qua app lấy từ đâu

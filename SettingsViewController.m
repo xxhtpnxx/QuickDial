@@ -8,6 +8,7 @@
 #import "QDBlock.h"
 #import "PhoneUtils.h"
 #import "QDStorage.h"
+#import "QDStore.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
@@ -62,6 +63,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecCall: return 41;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
+        case QDSecHistory: return 3;
         default:         return 1;
     }
 }
@@ -89,7 +91,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
     if (s == QDSecKeys) return @"Cỡ phím lớn quá có thể đẩy phần số gần đây lên sát mép trên.";
     if (s == QDSecChips) return @"Ngang: % bề rộng màn hình (thu vào giữa). Dọc: % chiều cao mỗi ô. Độ đậm nền: 0 = trong suốt, 100 = nền xám đậm. Bo tròn: 0 = góc vuông, 16 = bo tròn nhiều. Kiểu ô 3 cột gọn: số thứ tự đứng trước tên, xếp theo hàng ngang; giữ lâu một ô để xem Thông tin. Kiểu số thứ tự chỉ dùng cho 2 cột.";
     if (s == QDSecLayout) return @"Kéo sang trái để đưa cụm lên, sang phải để đưa xuống (đơn vị điểm, 0 = vị trí mặc định).";
-    if (s == QDSecHistory) return @"Số cuộc gọi gần nhất được tải vào tab Gần đây, 8 số gần đây và thống kê. Số càng lớn mở càng lâu.";
+    if (s == QDSecHistory) return @"iOS tự xoá bớt cuộc gọi cũ. Phone Magic lưu riêng một bản (mỗi lần mở app) để giữ tối đa số cuộc đã chọn, giống CallLog. Bản lưu nằm ở /var/mobile/Library/PhoneMagic/CallArchive.plist.";
     if (s == QDSecCall)
         return @"Khung nhỏ dưới Dynamic Island khi đang gọi: số/tên, ● REC + giờ, nhãn. Chạm để mở rộng (nhà mạng, số lần gọi, ghi chú, Tắt mic, Zalo, Chép, Nhãn, Ghi chú). Bảng nhanh chỉ hiện với số lạ. Bấm \"Xem thử khung\" rồi kéo các thanh để chỉnh vị trí – khung mẫu đổi ngay.\n1. Chạm khung để mở rộng.\n2. Giữ lâu khung để mở lại màn hình gọi của iOS.\n3. Vuốt khung lên trên cùng để ẩn (gộp vào Dynamic Island), chạm đảo để hiện lại.";
     if (s == QDSecStorage)
@@ -334,6 +336,36 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
                 return [self sliderCell:@"Thanh dưới: cỡ chữ (0 = ẩn)" key:@"set.tabFont" value:([ud objectForKey:@"set.tabFont"] ? [ud doubleForKey:@"set.tabFont"] : 10) min:0 max:14];
             }
         case QDSecHistory: {
+            if (ip.row == 1) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.textLabel.text = @"Lưu lịch sử tối đa";
+                NSInteger cur = QDArchiveLimit();
+                NSMutableArray *items = [NSMutableArray array];
+                for (NSNumber *nn in @[@500, @1000, @2000, @5000]) {
+                    NSInteger n = nn.integerValue;
+                    UIAction *a = [UIAction actionWithTitle:[NSString stringWithFormat:@"%ld cuộc", (long)n] image:nil identifier:nil handler:^(UIAction *x) {
+                        QDSettingSet(@"set.archiveLimit", @(n));
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:QDSecHistory] withRowAnimation:UITableViewRowAnimationNone];
+                    }];
+                    a.state = (n == cur) ? UIMenuElementStateOn : UIMenuElementStateOff;
+                    [items addObject:a];
+                }
+                UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+                [b setTitle:[NSString stringWithFormat:@"%ld cuộc ▾", (long)cur] forState:UIControlStateNormal];
+                b.tintColor = UIColor.systemGreenColor;
+                b.menu = [UIMenu menuWithTitle:@"Lưu lịch sử tối đa" children:items];
+                b.showsMenuAsPrimaryAction = YES;
+                [b sizeToFit];
+                cell.accessoryView = b;
+                return cell;
+            }
+            if (ip.row == 2) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.textLabel.text = @"Xoá bản lưu lịch sử riêng";
+                cell.textLabel.textColor = UIColor.systemRedColor;
+                return cell;
+            }
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = @"Số cuộc gọi tải";
@@ -600,6 +632,16 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == QDSecHistory && ip.row == 2) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Xoá bản lưu lịch sử riêng?" message:@"Chỉ còn các cuộc gọi iOS đang giữ." preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Xoá" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+            QDArchiveClear();
+            [[QDStore shared] reloadWithCompletion:nil];
+        }]];
+        [self presentViewController:a animated:YES completion:nil];
+        return;
+    }
     if (ip.section == QDSecTheme) {
         QDSettingSet(@"set.keyTheme", @(ip.row));
         [tv reloadSections:[NSIndexSet indexSetWithIndex:QDSecTheme] withRowAnimation:UITableViewRowAnimationNone];

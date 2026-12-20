@@ -1353,7 +1353,10 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         else { kc = hexColor(0x30D158); sym = @"arrow.up.right"; txt = @"ĐI"; }
         id st = [NSUserDefaults.standardUserDefaults objectForKey:@"set.recIcon"];
         [cell setKindColor:kc symbol:sym text:txt style:st ? [st integerValue] : 0];
-        cell.title.textColor = labelTitle ? UIColor.systemPinkColor : (c.kind == QDCallMissed ? hexColor(0xFF6B61) : UIColor.whiteColor);
+        // Tên + số cùng màu cuộc gọi (tên đậm, phát sáng nhẹ; số nhạt hơn)
+        cell.title.textColor = labelTitle ? UIColor.systemPinkColor : kc;
+        cell.title.layer.shadowColor = kc.CGColor; cell.title.layer.shadowOffset = CGSizeZero;
+        cell.title.layer.shadowRadius = 4; cell.title.layer.shadowOpacity = labelTitle ? 0 : 0.35;
         cell.tintColor = QDRecTeal();
         // Tên nhà mạng / app tô màu riêng
         NSMutableAttributedString *sub2 = [cell.sub.attributedText mutableCopy];
@@ -1364,10 +1367,11 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             [sub2 addAttribute:NSForegroundColorAttributeName value:cc range:r];
             [sub2 addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:cell.sub.font.pointSize weight:UIFontWeightBold] range:r];
         }
-        if (showNum && c.number.length) [sub2 addAttribute:NSForegroundColorAttributeName value:UIColor.secondaryLabelColor range:NSMakeRange(0, MIN(sub2.length, QDFormatNumber(c.number).length))];
+        if (showNum && c.number.length) [sub2 addAttribute:NSForegroundColorAttributeName value:[kc colorWithAlphaComponent:0.8] range:NSMakeRange(0, MIN(sub2.length, QDFormatNumber(c.number).length))];
         cell.sub.attributedText = sub2;
     } else {
         cell.icon.hidden = YES; cell.dot.hidden = NO;
+        cell.title.layer.shadowOpacity = 0;
         cell.titleAfterIcon.active = NO; cell.titleAfterDot.active = YES;
     }
     cell.detail.textColor = UIColor.secondaryLabelColor;

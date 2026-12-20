@@ -258,6 +258,58 @@ static NSArray<QDCall *> *loadFromFramework(void) {
 }
 
 // Gộp các cuộc liên tiếp cùng số, cùng loại, cùng ngày
+#pragma mark - Lưu trữ riêng (giữ lịch sử lâu hơn iOS, kiểu CallLog)
+
+static NSString *const kArchivePath = @"/var/mobile/Library/PhoneMagic/CallArchive.plist";
+NSInteger QDArchiveLimit(void) {
+    NSInteger v = [[NSUserDefaults.standardUserDefaults objectForKey:@"set.archiveLimit"] integerValue];
+    return v >= 100 ? v : 500;
+}
+static NSString *QDArchiveKey(QDCall *c) {
+    return [NSString stringWithFormat:@"%.0f|%@|%@", floor(c.date.timeIntervalSince1970), c.number ?: @"", c.app ?: @""];
+}
+static NSArray<QDCall *> *QDArchiveLoad(void) {
+    NSArray *arr = [NSArray arrayWithContentsOfFile:kArchivePath];
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *d in arr) {
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        QDCall *c = [QDCall new];
+        c.number = d[@"n"]; c.date = [NSDate dateWithTimeIntervalSince1970:[d[@"d"] doubleValue]];
+        c.duration = [d[@"du"] doubleValue]; c.kind = [d[@"k"] integerValue];
+        c.app = d[@"a"]; c.dialHandle = d[@"h"]; c.handleType = [d[@"ht"] integerValue]; c.providerId = d[@"p"];
+        c.count = 1; c.totalDuration = c.duration;
+        [out addObject:c];
+    }
+    return out;
+}
+static void QDArchiveSave(NSArray<QDCall *> *calls) {
+    NSMutableArray *arr = [NSMutableArray array];
+    for (QDCall *c in calls) {
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        if (c.number) d[@"n"] = c.number;
+        d[@"d"] = @(c.date.timeIntervalSince1970); d[@"du"] = @(c.duration); d[@"k"] = @(c.kind);
+        if (c.app) d[@"a"] = c.app;
+        if (c.dialHandle) d[@"h"] = c.dialHandle;
+        if (c.handleType) d[@"ht"] = @(c.handleType);
+        if (c.providerId) d[@"p"] = c.providerId;
+        [arr addObject:d];
+    }
+    [NSFileManager.defaultManager createDirectoryAtPath:kArchivePath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    [arr writeToFile:kArchivePath atomically:YES];
+}
+// Gộp cuộc gọi đọc từ iOS với bản lưu riêng; iOS xoá bớt thì vẫn còn trong bản lưu
+static NSArray<QDCall *> *QDArchiveMerge(NSArray<QDCall *> *fresh, BOOL save) {
+    NSMutableDictionary *byKey = [NSMutableDictionary dictionary];
+    for (QDCall *c in QDArchiveLoad()) byKey[QDArchiveKey(c)] = c;
+    for (QDCall *c in fresh) byKey[QDArchiveKey(c)] = c;   // bản iOS mới hơn → ghi đè
+    NSArray *all = [byKey.allValues sortedArrayUsingComparator:^NSComparisonResult(QDCall *a, QDCall *b) { return [b.date compare:a.date]; }];
+    NSInteger lim = QDArchiveLimit();
+    if ((NSInteger)all.count > lim) all = [all subarrayWithRange:NSMakeRange(0, lim)];
+    if (save) QDArchiveSave(all);
+    return all;
+}
+void QDArchiveClear(void) { [NSFileManager.defaultManager removeItemAtPath:kArchivePath error:nil]; }
+
 static NSArray<QDCall *> *QDGroupConsecutive(NSArray<QDCall *> *raw) {
     NSCalendar *cal = NSCalendar.currentCalendar;
     NSMutableArray<QDCall *> *grouped = [NSMutableArray array];
@@ -328,6 +380,13 @@ static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
             if (fw.count) raw = fw;
         }
         if (!raw) raw = @[];
+        // Thêm cuộc gọi của ngày đó còn trong bản lưu riêng
+        NSMutableSet *have = [NSMutableSet set];
+        for (QDCall *c in raw) [have addObject:QDArchiveKey(c)];
+        NSMutableArray *mix = [raw mutableCopy];
+        for (QDCall *c in QDArchiveLoad())
+            if ([c.date compare:from] != NSOrderedAscending && [c.date compare:to] == NSOrderedAscending && ![have containsObject:QDArchiveKey(c)]) [mix addObject:c];
+        raw = [mix sortedArrayUsingComparator:^NSComparisonResult(QDCall *a, QDCall *b) { return [b.date compare:a.date]; }];
         for (QDCall *c in raw) { NSString *n = names[c.number]; if (n) c.name = n; }
         NSArray *g = QDGroupConsecutive(raw), *m = QDGroupByNumber(raw);
         dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(raw, g, m); });
@@ -367,6 +426,10 @@ static NSArray<QDCall *> *QDGroupByNumber(NSArray<QDCall *> *raw) {
             if (fw.count) { raw = fw; err = nil; }
         }
         if (!raw) raw = @[];
+        // Lưu trữ riêng: giữ tối đa N cuộc (mặc định 500) kể cả khi iOS đã xoá bớt
+        raw = QDArchiveMerge(raw, YES);
+        NSInteger showLim = MAX(QDSettingHistoryLimit(), QDArchiveLimit());
+        if ((NSInteger)raw.count > showLim) raw = [raw subarrayWithRange:NSMakeRange(0, showLim)];
 
         for (QDCall *c in raw) {
             NSString *n = names[c.number];
