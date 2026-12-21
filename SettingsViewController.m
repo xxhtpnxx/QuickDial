@@ -9,6 +9,7 @@
 #import "PhoneUtils.h"
 #import "QDStorage.h"
 #import "QDStore.h"
+#import "QDRecColors.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSecKeys, QDSecFonts, QDSecChips, QDSecColors, QDSecSearch, QDSecLayout, QDSecHistory, QDSecStorage, QDSecBackup, QDSecReset, QDSecCount };
@@ -55,7 +56,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecKeys:  return 3;
         case QDSecFonts: return 2;
         case QDSecChips: return 7;
-        case QDSecLayout: return 9;
+        case QDSecLayout: return 10;
         case QDSecColors: return 2;
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
@@ -297,6 +298,13 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
             return cell;
         }
         case QDSecLayout:
+            if (ip.row == 9) {
+                UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+                cell.textLabel.text = @"Màu tên & số tab Gần đây (đi / đến / nhỡ / app)";
+                cell.textLabel.numberOfLines = 0;
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                return cell;
+            }
             if (ip.row == 8) {
                 UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
                 cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -632,6 +640,10 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
 
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
+    if (ip.section == QDSecLayout && ip.row == 9) {
+        [self.navigationController pushViewController:[QDRecColorsVC new] animated:YES];
+        return;
+    }
     if (ip.section == QDSecHistory && ip.row == 2) {
         UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Xoá bản lưu lịch sử riêng?" message:@"Chỉ còn các cuộc gọi iOS đang giữ." preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];

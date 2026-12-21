@@ -3,6 +3,7 @@
 #import "QDBackground.h"
 #import "RecentsViewController.h"
 #import "QDContactsUI.h"
+#import "QDRecColors.h"
 #import "QDStore.h"
 #import "QDRecordings.h"
 #import "PhoneUtils.h"
@@ -28,6 +29,20 @@ static UIColor *QDRecPurple(void) { return hexColor(0xA855F7); }
 static UIColor *QDRecFavColor(NSInteger i) {
     static uint32_t c[] = {0x30D158, 0x0A84FF, 0xFF9F0A, 0xBF5AF2, 0xFF375F, 0x64D2FF, 0xFFD60A, 0x2DD4BF, 0xFF453A, 0x5E5CE6};
     return hexColor(c[((i % 10) + 10) % 10]);
+}
+
+// Màu tuỳ chỉnh cho tên / số theo loại cuộc gọi (Cài đặt → Màu tên & số). Số chưa chỉnh = màu tên nhạt 80%
+static uint32_t QDRecKindDefault(NSString *k) {
+    if ([k isEqual:@"miss"]) return 0xFF453A;
+    if ([k isEqual:@"app"]) return 0x64D2FF;
+    if ([k isEqual:@"in"]) return 0x0A84FF;
+    return 0x30D158;
+}
+UIColor *QDRecKindColor(NSString *kind, BOOL number) {
+    UIColor *name = QDBGColorFromHex([NSUserDefaults.standardUserDefaults stringForKey:[@"set.cName." stringByAppendingString:kind]], hexColor(QDRecKindDefault(kind)));
+    if (!number) return name;
+    NSString *h = [NSUserDefaults.standardUserDefaults stringForKey:[@"set.cNum." stringByAppendingString:kind]];
+    return h.length ? QDBGColorFromHex(h, name) : [name colorWithAlphaComponent:0.8];
 }
 
 static UIColor *colorForCall(QDCall *c) {
@@ -1346,11 +1361,13 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     cell.tintColor = UIColor.systemGreenColor;
     if (QDRecNewUI()) {
         // Ô tròn chiều gọi: ĐI xanh lá · ĐẾN xanh dương · NHỠ đỏ · APP ngọc
-        UIColor *kc; NSString *sym, *txt;
-        if (c.kind == QDCallMissed) { kc = hexColor(0xFF453A); sym = @"xmark"; txt = @"NHỠ"; }
-        else if (c.app) { kc = hexColor(0x64D2FF); sym = @"bubble.left.fill"; txt = @"APP"; }
-        else if (c.kind == QDCallIn) { kc = hexColor(0x0A84FF); sym = @"arrow.down.left"; txt = @"ĐẾN"; }
-        else { kc = hexColor(0x30D158); sym = @"arrow.up.right"; txt = @"ĐI"; }
+        NSString *sym, *txt, *kind;
+        if (c.kind == QDCallMissed) { kind = @"miss"; sym = @"xmark"; txt = @"NHỠ"; }
+        else if (c.app) { kind = @"app"; sym = @"bubble.left.fill"; txt = @"APP"; }
+        else if (c.kind == QDCallIn) { kind = @"in"; sym = @"arrow.down.left"; txt = @"ĐẾN"; }
+        else { kind = @"out"; sym = @"arrow.up.right"; txt = @"ĐI"; }
+        UIColor *kc = QDRecKindColor(kind, NO);      // màu tên + icon
+        UIColor *numC = QDRecKindColor(kind, YES);   // màu số
         id st = [NSUserDefaults.standardUserDefaults objectForKey:@"set.recIcon"];
         [cell setKindColor:kc symbol:sym text:txt style:st ? [st integerValue] : 0];
         // Tên + số cùng màu cuộc gọi (tên đậm, phát sáng nhẹ; số nhạt hơn)
@@ -1367,7 +1384,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
             [sub2 addAttribute:NSForegroundColorAttributeName value:cc range:r];
             [sub2 addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:cell.sub.font.pointSize weight:UIFontWeightBold] range:r];
         }
-        if (showNum && c.number.length) [sub2 addAttribute:NSForegroundColorAttributeName value:[kc colorWithAlphaComponent:0.8] range:NSMakeRange(0, MIN(sub2.length, QDFormatNumber(c.number).length))];
+        if (showNum && c.number.length) [sub2 addAttribute:NSForegroundColorAttributeName value:numC range:NSMakeRange(0, MIN(sub2.length, QDFormatNumber(c.number).length))];
         cell.sub.attributedText = sub2;
     } else {
         cell.icon.hidden = YES; cell.dot.hidden = NO;
