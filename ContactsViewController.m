@@ -2,6 +2,7 @@
 
 #import "QDBackground.h"
 #import "ContactsViewController.h"
+#import "CallDetailViewController.h"
 #import "DialViewController.h"
 #import "PhoneUtils.h"
 #import <Contacts/Contacts.h>
@@ -319,34 +320,18 @@ static UIImage *initialsImage(NSString *initials, CGFloat size) {
     QDContact *c = [self contactAt:ip];
     UITableViewCell *cell = [tv cellForRowAtIndexPath:ip];
 
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:c.name message:nil
-                                                        preferredStyle:UIAlertControllerStyleActionSheet];
+    // Mở màn thông tin đầy đủ (Gọi · Zalo · Nhắn tin · Chép số, lịch sử, ghi chú, nhãn…)
+    void (^open)(NSString *) = ^(NSString *n) {
+        CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:QDNormalizeVN(n).length ? QDNormalizeVN(n) : n name:c.name];
+        if (self.navigationController) [self.navigationController pushViewController:d animated:YES];
+        else [self presentViewController:[[UINavigationController alloc] initWithRootViewController:d] animated:YES completion:nil];
+    };
+    if (c.numbers.count <= 1) { if (c.numbers.firstObject) open(c.numbers.firstObject); return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:c.name message:@"Chọn số" preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSString *n in c.numbers) {
         NSString *carrier = QDCarrierFor(n);
-        NSString *t = carrier ? [NSString stringWithFormat:@"Gọi %@ (%@)", QDFormatNumber(n), carrier]
-                              : [NSString stringWithFormat:@"Gọi %@", QDFormatNumber(n)];
-        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            [NSUserDefaults.standardUserDefaults setObject:n forKey:@"lastNumber"];
-            QDDial(n);
-        }]];
-    }
-    for (NSString *n in c.numbers) {
-        if (QDNormalizeVN(n).length < 8) continue;
-        NSString *t = c.numbers.count > 1 ? [NSString stringWithFormat:@"Tìm trên Zalo: %@", QDFormatNumber(QDNormalizeVN(n))] : @"Tìm trên Zalo";
-        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(n); }]];
-    }
-    if (c.numbers.count == 1) {
-        NSString *n = c.numbers.firstObject;
-        [a addAction:[UIAlertAction actionWithTitle:@"Chép vào bàn phím" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            UITabBarController *tbc = self.tabBarController;
-            for (UIViewController *vc in tbc.viewControllers) {
-                if ([vc isKindOfClass:DialViewController.class]) {
-                    [(DialViewController *)vc setNumberString:n];
-                    tbc.selectedViewController = vc;
-                    break;
-                }
-            }
-        }]];
+        NSString *t = carrier ? [NSString stringWithFormat:@"%@ (%@)", QDFormatNumber(n), carrier] : QDFormatNumber(n);
+        [a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { open(n); }]];
     }
     [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
     a.popoverPresentationController.sourceView = cell ?: tv;

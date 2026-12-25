@@ -38,7 +38,7 @@ static NSString *kindText(QDCall *c) {
     return c.app ? [NSString stringWithFormat:@"%@ · %@", c.app, t] : t;
 }
 
-typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen, QDRowSMS, QDRowNote };
+typedef NS_ENUM(NSInteger, QDInfoRow) { QDRowNumber, QDRowCarrier, QDRowLabel, QDRowZalo, QDRowZaloCopy, QDRowCopy, QDRowAddContact, QDRowEditContact, QDRowFavorite, QDRowAppCall, QDRowAppOpen, QDRowSMS, QDRowNote, QDRowRemind };
 
 // Lịch sử ở trên, thông tin ở dưới
 static const NSInteger kSecHistory = 0;
@@ -104,12 +104,11 @@ static const NSInteger kSecInfo = 1;
         self.navigationItem.rightBarButtonItem = nil;
         return;
     }
+    // Gọi / Zalo / Nhắn tin / Chép số đã có ở hàng nút trên → danh sách chỉ còn thông tin + việc phụ
     NSMutableArray *rows = [NSMutableArray arrayWithObject:@(QDRowNumber)];
-    if ([self isPhone]) [rows addObject:@(QDRowSMS)];
-    if ([self isPhone]) [rows addObject:@(QDRowNote)];
     if (QDCarrierFor(self.number)) [rows addObject:@(QDRowCarrier)];
-    if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy)]];
-    [rows addObject:@(QDRowCopy)];
+    if ([self isPhone]) [rows addObjectsFromArray:@[@(QDRowNote), @(QDRowLabel), @(QDRowZalo), @(QDRowZaloCopy), @(QDRowRemind)]];
+    else [rows addObject:@(QDRowCopy)];
     // Số chưa có trong danh bạ → cho thêm vào danh bạ
     if (self.number.length && ![self isAppId]) {
         BOOL saved = [[QDStore shared] nameForNumber:self.number] != nil;
@@ -123,24 +122,36 @@ static const NSInteger kSecInfo = 1;
 }
 
 - (void)buildHeader {
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 232)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 250)];
+    UIColor *teal = [UIColor colorWithRed:0x2D / 255.0 green:0xD4 / 255.0 blue:0xBF / 255.0 alpha:1];
+    UIColor *purple = [UIColor colorWithRed:0xA8 / 255.0 green:0x55 / 255.0 blue:0xF7 / 255.0 alpha:1];
 
+    // Ảnh đại diện: vòng viền chuyển màu tím → ngọc phát sáng, chữ cái màu ngọc
+    UIView *ring = [UIView new];
+    ring.layer.cornerRadius = 40;
+    ring.layer.shadowColor = teal.CGColor; ring.layer.shadowOpacity = 0.5; ring.layer.shadowRadius = 10; ring.layer.shadowOffset = CGSizeZero;
+    CAGradientLayer *g = [CAGradientLayer layer];
+    g.type = kCAGradientLayerConic;
+    g.startPoint = CGPointMake(0.5, 0.5); g.endPoint = CGPointMake(0.5, 0);
+    g.colors = @[(id)purple.CGColor, (id)teal.CGColor, (id)purple.CGColor];
+    g.frame = CGRectMake(0, 0, 80, 80); g.cornerRadius = 40;
+    [ring.layer addSublayer:g];
     UILabel *avatar = [UILabel new];
     NSMutableString *ini = [NSMutableString string];
     for (NSString *p in [[self displayName] componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
         if (p.length && ini.length < 2) [ini appendString:[[p substringWithRange:[p rangeOfComposedCharacterSequenceAtIndex:0]] uppercaseString]];
     }
     avatar.text = ini.length ? ini : @"?";
-    avatar.font = [UIFont systemFontOfSize:28 weight:UIFontWeightMedium];
+    avatar.font = [UIFont systemFontOfSize:28 weight:UIFontWeightBold];
     avatar.textAlignment = NSTextAlignmentCenter;
-    avatar.textColor = UIColor.whiteColor;
-    avatar.backgroundColor = [UIColor colorWithWhite:0.35 alpha:1];
-    avatar.layer.cornerRadius = 36;
+    avatar.textColor = teal;
+    avatar.backgroundColor = [UIColor colorWithWhite:0.1 alpha:1];
+    avatar.layer.cornerRadius = 37.5;
     avatar.layer.masksToBounds = YES;
 
     UILabel *nameL = [UILabel new];
     nameL.text = [self displayName];
-    nameL.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
+    nameL.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
     nameL.textAlignment = NSTextAlignmentCenter;
     nameL.adjustsFontSizeToFitWidth = YES;
     nameL.minimumScaleFactor = 0.6;
@@ -151,35 +162,38 @@ static const NSInteger kSecInfo = 1;
     self.subLabel.textAlignment = NSTextAlignmentCenter;
     [self updateSubLabel];
 
-    // Hàng nút nhanh
+    // Hàng nút nhanh: Gọi · Zalo · Nhắn tin · Chép số
     NSMutableArray *btns = [NSMutableArray array];
     [btns addObject:[self actionButton:@"Gọi" icon:@"phone.fill" color:UIColor.systemGreenColor action:@selector(doCall)]];
-    if ([self isPhone]) [btns addObject:[self actionButton:@"Zalo" icon:@"bubble.left.fill" color:[UIColor colorWithRed:0 green:0.41 blue:1 alpha:1] action:@selector(doZalo)]];
-    [btns addObject:[self actionButton:[self isAppId] ? @"Chép ID" : @"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemGrayColor action:@selector(doCopy)]];
-    [btns addObject:[self actionButton:@"Nhắc" icon:@"alarm.fill" color:UIColor.systemOrangeColor action:@selector(doRemind:)]];
+    if ([self isPhone]) {
+        [btns addObject:[self actionButton:@"Zalo" icon:@"bubble.left.fill" color:[UIColor colorWithRed:0.04 green:0.52 blue:1 alpha:1] action:@selector(doZalo)]];
+        [btns addObject:[self actionButton:@"Nhắn tin" icon:@"message.fill" color:teal action:@selector(doSMS)]];
+    }
+    [btns addObject:[self actionButton:[self isAppId] ? @"Chép ID" : @"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemYellowColor action:@selector(doCopy)]];
     UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:btns];
     bar.distribution = UIStackViewDistributionFillEqually;
-    bar.spacing = 8;
+    bar.spacing = 10;
 
-    for (UIView *v in @[avatar, nameL, self.subLabel, bar]) {
+    for (UIView *v in @[ring, avatar, nameL, self.subLabel, bar]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [header addSubview:v];
     }
     [NSLayoutConstraint activateConstraints:@[
-        [avatar.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
-        [avatar.centerXAnchor constraintEqualToAnchor:header.centerXAnchor],
-        [avatar.widthAnchor constraintEqualToConstant:72],
-        [avatar.heightAnchor constraintEqualToConstant:72],
-        [nameL.topAnchor constraintEqualToAnchor:avatar.bottomAnchor constant:10],
+        [ring.topAnchor constraintEqualToAnchor:header.topAnchor constant:10],
+        [ring.centerXAnchor constraintEqualToAnchor:header.centerXAnchor],
+        [ring.widthAnchor constraintEqualToConstant:80], [ring.heightAnchor constraintEqualToConstant:80],
+        [avatar.centerXAnchor constraintEqualToAnchor:ring.centerXAnchor], [avatar.centerYAnchor constraintEqualToAnchor:ring.centerYAnchor],
+        [avatar.widthAnchor constraintEqualToConstant:75], [avatar.heightAnchor constraintEqualToConstant:75],
+        [nameL.topAnchor constraintEqualToAnchor:ring.bottomAnchor constant:12],
         [nameL.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
         [nameL.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
         [self.subLabel.topAnchor constraintEqualToAnchor:nameL.bottomAnchor constant:4],
         [self.subLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
         [self.subLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
-        [bar.topAnchor constraintEqualToAnchor:self.subLabel.bottomAnchor constant:16],
-        [bar.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
-        [bar.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
-        [bar.heightAnchor constraintEqualToConstant:58],
+        [bar.topAnchor constraintEqualToAnchor:self.subLabel.bottomAnchor constant:18],
+        [bar.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:18],
+        [bar.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-18],
+        [bar.heightAnchor constraintEqualToConstant:64],
     ]];
     self.tableView.tableHeaderView = header;
 }
@@ -201,9 +215,11 @@ static const NSInteger kSecInfo = 1;
     cfg.image = [UIImage systemImageNamed:icon withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]];
     cfg.imagePlacement = NSDirectionalRectEdgeTop;
     cfg.imagePadding = 4;
-    cfg.baseBackgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    cfg.baseBackgroundColor = [color colorWithAlphaComponent:0.14];
     cfg.baseForegroundColor = color;
     cfg.cornerStyle = UIButtonConfigurationCornerStyleLarge;
+    cfg.background.strokeColor = [color colorWithAlphaComponent:0.55];
+    cfg.background.strokeWidth = 1;
     cfg.titleTextAttributesTransformer = ^NSDictionary *(NSDictionary *a) {
         NSMutableDictionary *m = [a mutableCopy];
         m[NSFontAttributeName] = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
@@ -211,6 +227,7 @@ static const NSInteger kSecInfo = 1;
     };
     UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    b.layer.shadowColor = color.CGColor; b.layer.shadowOpacity = 0.25; b.layer.shadowRadius = 6; b.layer.shadowOffset = CGSizeZero;
     return b;
 }
 
@@ -284,6 +301,10 @@ static const NSInteger kSecInfo = 1;
     QDDialVia(self.dialHandle ?: self.number, self.providerId, self.handleType);
 }
 - (void)doZalo { QDOpenZalo(self.number); }
+- (void)doSMS {
+    NSString *n = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"sms:" stringByAppendingString:n]] options:@{} completionHandler:nil];
+}
 - (void)doCopy {
     UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
     QDFlash(self, [self isAppId] ? @"Đã sao chép ID" : @"Đã sao chép số");
@@ -469,6 +490,13 @@ static const NSInteger kSecInfo = 1;
             cell.imageView.image = [UIImage systemImageNamed:@"arrow.up.forward.app"];
             cell.imageView.tintColor = UIColor.systemBlueColor;
             break;
+        case QDRowRemind:
+            cell.textLabel.text = @"Nhắc gọi lại";
+            cell.textLabel.textColor = UIColor.systemOrangeColor;
+            cell.detailTextLabel.text = nil;
+            cell.imageView.image = [UIImage systemImageNamed:@"alarm.fill"];
+            cell.imageView.tintColor = UIColor.systemOrangeColor;
+            break;
         case QDRowFavorite:
             cell.textLabel.text = @"Thêm vào 10 số";
             cell.textLabel.textColor = UIColor.systemBlueColor;
@@ -512,6 +540,7 @@ static const NSInteger kSecInfo = 1;
         case QDRowAppOpen:  QDOpenAppBundle(self.providerId); break;
         case QDRowAddContact: [self addToContacts]; break;
         case QDRowEditContact: [self editContact]; break;
+        case QDRowRemind: [self doRemind:[tv cellForRowAtIndexPath:ip] ?: tv]; break;
         case QDRowFavorite:
             if (self.onAddFavorite) self.onAddFavorite([self displayName], self.number);
             break;
