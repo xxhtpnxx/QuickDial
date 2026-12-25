@@ -1,0 +1,50 @@
+[1;31m> [1;3;39mMaking all for application QuickDial…[m
+[0;35m==> [1;39mCopying resource directories into the application wrapper…[m
+[0;32m==> [1;39mCompiling AppDelegate.m (arm64)…[m
+[0;32m==> [1;39mCompiling main.m (arm64)…[m
+[0;32m==> [1;39mCompiling ContactsViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling CallDetailViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDSettings.m (arm64)…[m
+[0;32m==> [1;39mCompiling PhoneUtils.m (arm64)…[m
+[0;32m==> [1;39mCompiling SettingsViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling RecentsViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDStore.m (arm64)…[m
+[0;32m==> [1;39mCompiling DialViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDStorage.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDBackup.m (arm64)…[m
+[0;32m==> [1;39mCompiling BlockViewController.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDLabelSheet.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDBackground.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDRecColors.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDContactsUI.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDNumberPopover.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDSimPicker.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDRecordings.m (arm64)…[m
+[0;33m==> [1;39mLinking application QuickDial (arm64)…[m
+[0;34m==> [1;39mGenerating debug symbols for QuickDial…[m
+[0;34m==> [1;39mStripping QuickDial (arm64)…[m
+[0;34m==> [1;39mSigning QuickDial…[m
+[1;31m> [1;3;39mMaking all for tweak QuickDialClip…[m
+[0;31m==> [1;39mPreprocessing QuickDialClip.x…[m
+[0;31m==> [1;39mPreprocessing QuickDialClip.x…[m
+[0;32m==> [1;39mCompiling QDBackground.m (arm64)…[m
+[0;32m==> [1;39mCompiling QDBackground.m (arm64e)…[m
+[0;32m==> [1;39mCompiling QuickDialClip.x (arm64e)…[m
+[0;32m==> [1;39mCompiling QuickDialClip.x (arm64)…[m
+[0;32m==> [1;39mCompiling QDCallCard.m (arm64e)…[m
+[0;32m==> [1;39mCompiling QDCallCard.m (arm64)…[m
+[0;33m==> [1;39mLinking tweak QuickDialClip (arm64e)…[m
+ld: warning: object file /home/runner/work/QuickDial/QuickDial/src/.theos/obj/arm64e/QuickDialClip.x.d5f69bc9.o was built with an incompatible arm64e ABI compiler
+ld: warning: object file /home/runner/work/QuickDial/QuickDial/src/.theos/obj/arm64e/QDCallCard.m.d5f69bc9.o was built with an incompatible arm64e ABI compiler
+ld: warning: object file /home/runner/work/QuickDial/QuickDial/src/.theos/obj/arm64e/QDBackground.m.d5f69bc9.o was built with an incompatible arm64e ABI compiler
+[0;34m==> [1;39mGenerating debug symbols for QuickDialClip…[m
+[0;34m==> [1;39mStripping QuickDialClip (arm64e)…[m
+[0;33m==> [1;39mLinking tweak QuickDialClip (arm64)…[m
+[0;34m==> [1;39mGenerating debug symbols for QuickDialClip…[m
+[0;34m==> [1;39mStripping QuickDialClip (arm64)…[m
+[0;34m==> [1;39mMerging tweak QuickDialClip…[m
+[0;34m==> [1;39mSigning QuickDialClip…[m
+[1;31m> [1;3;39mMaking stage for application QuickDial…[m
+[1;31m> [1;3;39mMaking stage for tweak QuickDialClip…[m
+od: Broken pipe
+dm.pl: building package `com.tweak.quickdial:iphoneos-arm64' in `./packages/com.tweak.quickdial_1.21.5_iphoneos-arm64.deb'
