@@ -260,9 +260,14 @@ static void ccVibrate(void) { AudioServicesPlaySystemSound(kSystemSoundID_Vibrat
 #pragma mark - Cửa sổ cho chạm xuyên qua chỗ trống
 
 @interface QDPassWindow : UIWindow
+@property (nonatomic, strong) NSArray<UIView *> *extraHit;   // nút nằm ngoài khung (2 tai)
 @end
 @implementation QDPassWindow
 - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+    for (UIView *x in self.extraHit) {
+        if (x.hidden || x.alpha < 0.05 || x.superview.hidden || x.superview.alpha < 0.05) continue;
+        if (CGRectContainsPoint(CGRectInset(x.bounds, -4, -4), [x convertPoint:p fromView:self])) return x;
+    }
     UIView *v = [super hitTest:p withEvent:e];
     if (v == self || v == self.rootViewController.view) return nil;
     return v;
@@ -282,6 +287,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) QDPassWindow *window;
 @property (nonatomic, strong) UIView *card, *more, *sheet;
 @property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
+@property (nonatomic, strong) UIButton *earL, *earR;     // 2 nút "tai gấu" chéo trên 2 góc khung: Zalo · Lưu DB
 @property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel, *footLabel;
 @property (nonatomic, strong) UIView *footSep;
 @property (nonatomic, strong) UIView *panel;
@@ -380,6 +386,26 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     };
     self.leftBtn = round();
     self.rightBtn = round();
+    // Tai gấu: nền + viền giống khung, chỉ icon có màu
+    UIButton *(^ear)(void) = ^UIButton *{
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(0, 0, 32, 32);
+        b.layer.cornerRadius = 16;
+        b.layer.borderWidth = 1;
+        b.layer.shadowColor = UIColor.blackColor.CGColor; b.layer.shadowOpacity = 0.4; b.layer.shadowRadius = 6; b.layer.shadowOffset = CGSizeMake(0, 3);
+        [c addSubview:b];
+        return b;
+    };
+    self.earL = ear();
+    [self.earL setTitle:@"Zalo" forState:UIControlStateNormal];
+    self.earL.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightHeavy];
+    [self.earL setTitleColor:[UIColor colorWithRed:0.24 green:0.6 blue:1 alpha:1] forState:UIControlStateNormal];
+    [self.earL addTarget:self action:@selector(qZalo) forControlEvents:UIControlEventTouchUpInside];
+    self.earR = ear();
+    self.earR.tintColor = UIColor.systemOrangeColor;
+    [self.earR setImage:[UIImage systemImageNamed:@"person.crop.circle.badge.plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    [self.earR addTarget:self action:@selector(earSave) forControlEvents:UIControlEventTouchUpInside];
+    w.extraHit = @[self.earL, self.earR];
     [self.leftBtn addTarget:self action:@selector(leftTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.rightBtn addTarget:self action:@selector(rightTapped) forControlEvents:UIControlEventTouchUpInside];
 
@@ -910,6 +936,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     self.cardBGV = [self applyBG:@"card" host:self.card view:self.cardBGV themeBG:bg];
     self.panelBGV = [self applyBG:@"panel" host:self.panel view:self.panelBGV themeBG:bg];
     self.card.layer.shadowOpacity = L ? 0.25 : 0.45;
+    for (UIButton *e in @[self.earL, self.earR]) {
+        e.backgroundColor = bg;
+        e.layer.borderColor = (L ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.14]).CGColor;
+    }
     UIColor *fg = L ? UIColor.blackColor : UIColor.whiteColor;
     self.nameLabel.textColor = fg;
     [self.more viewWithTag:77].backgroundColor = L ? [UIColor colorWithWhite:0 alpha:0.12] : [UIColor colorWithWhite:1 alpha:0.15];
@@ -1059,6 +1089,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         [self.rightBtn setImage:[UIImage systemImageNamed:@"phone.down.fill" withConfiguration:ic] forState:UIControlStateNormal];
     }
     if (self.incoming && !self.connected) self.leftBtn.tintColor = UIColor.whiteColor;
+    // Tai gấu Zalo · Lưu DB: ẩn khi đang đổ chuông, số ẩn / ID app, hoặc tắt trong Cài đặt
+    BOOL earsOn = cfgBool(@"ears", YES) && !(self.incoming && !self.connected) && ccLooksLikePhone(self.number ?: @"");
+    self.earL.hidden = self.earR.hidden = !earsOn;
+    self.earR.alpha = ccContactName(self.number) ? 0.4 : 1;   // đã có trong danh bạ → mờ
 
     // ---- Bố cục khung trên: tên (+ ảnh) / nhãn / cảnh báo / thông tin / dòng chữ; 2 nút tròn luôn giữa theo chiều dọc ----
     CGFloat lx = 64, lw = cw - 128, yy = 9;
@@ -1285,6 +1319,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         if (sc != 1) self.panel.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, MAX(panelH, 1) * (sc - 1) / 2));
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
+        // Tai gấu chéo ra ngoài 2 góc trên
+        CGFloat lc = MAX(18 - x, -11), rc = MIN(W - 18 - x, cw + 11);   // không tràn khỏi mép màn hình
+        self.earL.frame = CGRectMake(lc - 16, -19, 32, 32);
+        self.earR.frame = CGRectMake(rc - 16, -19, 32, 32);
         if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
             CGFloat dy = h * (sc - 1) / 2;
             self.card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, dy));
@@ -1398,6 +1436,12 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 - (void)qAdd {
     if (!self.number.length) return;
     [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"phonemagic://save?n=" stringByAppendingString:self.number]] options:@{} completionHandler:nil];
+}
+
+- (void)earSave {
+    if (!self.number.length) return;
+    if (ccContactName(self.number)) { [self toast:@"Số này đã có trong danh bạ"]; return; }
+    [self qAdd];
 }
 
 - (void)qMute {

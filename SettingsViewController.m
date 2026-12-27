@@ -61,7 +61,7 @@ typedef NS_ENUM(NSInteger, QDSection) { QDSecBlock, QDSecCall, QDSecTheme, QDSec
         case QDSecSearch: return 4;
         case QDSecBackup: return 2;
         case QDSecBlock: return 1;
-        case QDSecCall: return 41;
+        case QDSecCall: return 42;
         case QDSecStorage: return 6;
         case QDSecReset: return 3;
         case QDSecHistory: return 3;
@@ -825,6 +825,7 @@ static void qdCallSet(NSString *k, id v, BOOL preview) {
         case 36: return [self callSlider:@"Bo góc khung mở thêm" key:@"panelRadius" def:26 min:0 max:100];
         case 37: return [self callToggle:@"Khung (viền) quanh icon" sub:@"Tắt để chỉ còn icon + chữ màu" key:@"iconBorder" def:YES];
         case 38: return [self callMenu:@"Số dòng icon" key:@"iconRows" options:@[@"2 dòng", @"1 dòng"] def:0];
+        case 41: return [self callToggle:@"Nút tai gấu Zalo · Lưu DB" sub:@"2 nút tròn chéo ở 2 góc trên khung khi đang gọi" key:@"ears" def:YES];
         case 40: return [self callMenu:@"Khi vuốt ẩn khung" key:@"miniStyle" options:@[@"Gộp vào đảo (chạm đảo để mở)", @"Nút tròn xanh"] def:0];
         case 39: return [self callSlider:@"Chiều ngang khung mở thêm (%)" key:@"panelWidth" def:(qdCallVal(@"cardWidth") ? qdCallVal(@"cardWidth").doubleValue : 100) min:40 max:100];
         default: return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
