@@ -398,7 +398,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     };
     self.earL = ear();
     [self.earL setTitle:@"Zalo" forState:UIControlStateNormal];
-    self.earL.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightHeavy];
+    self.earL.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightHeavy];
     [self.earL setTitleColor:[UIColor colorWithRed:0.24 green:0.6 blue:1 alpha:1] forState:UIControlStateNormal];
     [self.earL addTarget:self action:@selector(qZalo) forControlEvents:UIControlEventTouchUpInside];
     self.earR = ear();
@@ -1092,7 +1092,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     // Tai gấu Zalo · Lưu DB: ẩn khi đang đổ chuông, số ẩn / ID app, hoặc tắt trong Cài đặt
     BOOL earsOn = cfgBool(@"ears", YES) && !(self.incoming && !self.connected) && ccLooksLikePhone(self.number ?: @"");
     self.earL.hidden = self.earR.hidden = !earsOn;
-    self.earR.alpha = ccContactName(self.number) ? 0.4 : 1;   // đã có trong danh bạ → mờ
+    // Đã có trong danh bạ: dấu − (mở thông tin) · chưa có: dấu + (lưu) — luôn sáng
+    BOOL saved = ccContactName(self.number) != nil;
+    [self.earR setImage:[UIImage systemImageNamed:saved ? @"person.crop.circle.badge.minus" : @"person.crop.circle.badge.plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
+    self.earR.alpha = 1;
 
     // ---- Bố cục khung trên: tên (+ ảnh) / nhãn / cảnh báo / thông tin / dòng chữ; 2 nút tròn luôn giữa theo chiều dọc ----
     CGFloat lx = 64, lw = cw - 128, yy = 9;
@@ -1320,9 +1323,15 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         self.card.transform = CGAffineTransformIdentity;
         self.card.frame = CGRectMake(x, y, cw, h);
         // Tai gấu chéo ra ngoài 2 góc trên
-        CGFloat lc = MAX(18 - x, -11), rc = MIN(W - 18 - x, cw + 11);   // không tràn khỏi mép màn hình
-        self.earL.frame = CGRectMake(lc - 16, -19, 32, 32);
-        self.earR.frame = CGRectMake(rc - 16, -19, 32, 32);
+        // Tai gấu kiểu C: to bằng nút loa / cúp, nằm ngoài 2 bên khung, tâm ngang mép trên (chỉnh được độ cao)
+        CGFloat e = self.leftBtn.bounds.size.width > 10 ? self.leftBtn.bounds.size.width : 46;
+        CGFloat ey = -cfgNum(@"earY", 3, -20, 30);
+        CGFloat ox = x + cw / 2 * (1 - sc);                          // mép trái thật trên màn hình (khung có thu phóng)
+        CGFloat lcx = MAX(-(e / 2 + 4), (e * sc / 2 + 2 - ox) / sc);  // không tràn khỏi mép màn hình
+        CGFloat rcx = MIN(cw + e / 2 + 4, (W - e * sc / 2 - 2 - ox) / sc);
+        for (UIButton *b in @[self.earL, self.earR]) b.layer.cornerRadius = e / 2;
+        self.earL.frame = CGRectMake(lcx - e / 2, ey - e / 2, e, e);
+        self.earR.frame = CGRectMake(rcx - e / 2, ey - e / 2, e, e);
         if (sc != 1) {   // thu phóng quanh mép trên để không trôi khỏi vị trí
             CGFloat dy = h * (sc - 1) / 2;
             self.card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sc, sc), CGAffineTransformMakeTranslation(0, dy));
@@ -1440,7 +1449,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 
 - (void)earSave {
     if (!self.number.length) return;
-    if (ccContactName(self.number)) { [self toast:@"Số này đã có trong danh bạ"]; return; }
+    if (ccContactName(self.number)) {
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"phonemagic://info?n=" stringByAppendingString:self.number]] options:@{} completionHandler:nil];
+        return;
+    }
     [self qAdd];
 }
 

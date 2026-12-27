@@ -4,6 +4,7 @@
 #import "ContactsViewController.h"
 #import "SettingsViewController.h"
 #import "PhoneUtils.h"
+#import "CallDetailViewController.h"
 
 // Biểu tượng tab: ký hiệu nằm trong vòng tròn cùng cỡ.
 // Chưa chọn: vòng viền + ký hiệu. Đang chọn: vòng tô kín, ký hiệu khoét rỗng.
@@ -112,6 +113,18 @@ static void QDLabelsChangedFromSB(CFNotificationCenterRef c, void *o, CFStringRe
     for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems)
         if ([q.name isEqualToString:@"n"]) n = q.value;
     UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+    // phonemagic://info?n=… → mở màn Thông tin của số (từ nút tai gấu "−" trên khung gọi)
+    if ([url.host isEqualToString:@"info"] && n.length) {
+        for (UIViewController *vc in tabs.viewControllers) {
+            if (![vc isKindOfClass:UINavigationController.class]) continue;
+            UINavigationController *nav = (UINavigationController *)vc;
+            if (![nav.viewControllers.firstObject isKindOfClass:ContactsViewController.class]) continue;
+            tabs.selectedViewController = nav;
+            [nav popToRootViewControllerAnimated:NO];
+            [nav pushViewController:[[CallDetailViewController alloc] initWithNumber:n name:nil] animated:NO];
+            return YES;
+        }
+    }
     for (UIViewController *vc in tabs.viewControllers) {
         if ([vc isKindOfClass:DialViewController.class]) {
             tabs.selectedViewController = vc;
