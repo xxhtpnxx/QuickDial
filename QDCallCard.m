@@ -287,7 +287,8 @@ void QDCallCardApplyOverlay(UIViewController *vc);
 @property (nonatomic, strong) QDPassWindow *window;
 @property (nonatomic, strong) UIView *card, *more, *sheet;
 @property (nonatomic, strong) UIButton *leftBtn, *rightBtn;
-@property (nonatomic, strong) UIButton *earL, *earR;     // 2 nút "tai gấu" chéo trên 2 góc khung: Zalo · Lưu DB
+@property (nonatomic, strong) UIButton *earL, *earR;
+@property (nonatomic) CGAffineTransform panBase;     // 2 nút "tai gấu" chéo trên 2 góc khung: Zalo · Lưu DB
 @property (nonatomic, strong) UILabel *nameLabel, *subLabel, *tagLabel, *infoLabel, *footLabel;
 @property (nonatomic, strong) UIView *footSep;
 @property (nonatomic, strong) UIView *panel;
@@ -742,10 +743,13 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     if (self.preview) return;
     CGPoint t = [g translationInView:self.card.superview];
     BOOL horiz = fabs(t.x) > fabs(t.y);
+    // Giữ nguyên tỉ lệ thu phóng của khung khi kéo (không bị to ra rồi thu lại)
+    if (g.state == UIGestureRecognizerStateBegan) self.panBase = self.card.transform;
+    CGAffineTransform base = self.panBase;
     if (g.state == UIGestureRecognizerStateChanged) {
-        if (horiz) self.card.transform = CGAffineTransformMakeTranslation(t.x * 0.45, 0);
+        if (horiz) self.card.transform = CGAffineTransformConcat(base, CGAffineTransformMakeTranslation(t.x * 0.45, 0));
         else {
-            self.card.transform = CGAffineTransformMakeTranslation(0, t.y);
+            self.card.transform = CGAffineTransformConcat(base, CGAffineTransformMakeTranslation(0, t.y));
             self.card.alpha = MAX(0.35, 1 - fabs(t.y) / 400);
         }
     } else if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) {
@@ -754,7 +758,7 @@ void QDCallCardApplyOverlay(UIViewController *vc);
         CGPoint v = [g velocityInView:self.card.superview];
         void (^back)(void) = ^{
             [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0 options:0 animations:^{
-                self.card.transform = CGAffineTransformIdentity; self.card.alpha = 1;
+                self.card.transform = base; self.card.alpha = 1;
             } completion:nil];
         };
         if (horiz && (fabs(t.x) > 50 || fabs(v.x) > 700)) {   // vuốt trái / phải
@@ -814,7 +818,10 @@ void QDCallCardApplyOverlay(UIViewController *vc);
     UILabel *l = self.toastLabel;
     l.text = txt; l.backgroundColor = c;
     CGFloat w = [l sizeThatFits:CGSizeMake(300, 22)].width + 20;
-    l.frame = CGRectMake(CGRectGetMidX(self.card.frame) - w / 2, CGRectGetMinY(self.card.frame) - 12, w, 22);
+    // Hiện ngay dưới khung (trên khung bị đảo Dynamic Island che)
+    CGFloat ty = CGRectGetMaxY(self.card.frame) + 6;
+    if (!self.panel.hidden && self.expanded) ty = CGRectGetMaxY(self.panel.frame) + 6;
+    l.frame = CGRectMake(CGRectGetMidX(self.card.frame) - w / 2, ty, w, 22);
     [l.superview bringSubviewToFront:l];
     l.alpha = 1;
     [UIView animateWithDuration:0.3 delay:1.1 options:0 animations:^{ l.alpha = 0; } completion:nil];
