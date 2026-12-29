@@ -655,7 +655,7 @@ static NSString *QDInitials(NSString *name) {
 - (void)buildUI {
     [self.content removeFromSuperview];
     self.newLayout = QDNewDialLayout();
-    gKeyScale = self.newLayout ? 0.88 : 1;
+    gKeyScale = self.newLayout ? 0.85 : 1;
     self.content = [UIView new];
     self.content.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.content];
@@ -848,7 +848,7 @@ static NSString *QDInitials(NSString *name) {
     [self.content addSubview:self.recentGrid];
     [NSLayoutConstraint activateConstraints:@[
         // Nằm sát phía trên dòng hiện số / nút Dán, gần bàn phím
-        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:nl ? -20 : -2],
+        [self.recentGrid.bottomAnchor constraintEqualToAnchor:display.topAnchor constant:nl ? -14 : -2],
     ]];
     // Bố cục gọn: khối trên bám xuống bàn phím, phần trống dư đẩy lên trên cùng;
     // khoảng giữa "Hôm nay" và số gần đây chỉ giãn tối đa 12pt.
@@ -1183,7 +1183,7 @@ static NSString *QDInitials(NSString *name) {
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [pad.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+        [pad.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-6],
         [self.displayStack.bottomAnchor constraintEqualToAnchor:pad.topAnchor constant:-2],
         [gl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [gl.trailingAnchor constraintEqualToAnchor:row0.leadingAnchor],
@@ -1411,10 +1411,10 @@ static NSString *QDInitials(NSString *name) {
 
 - (void)refreshRecents {
     [self updateSummary];
-    BOOL compact = self.newLayout || QDSettingChipLayout() == 1;
-    // 3 cột: 4 số → 1 hàng, 6 → 2 hàng, 8 → 3 hàng (9 ô). Bố cục A2: luôn 9 ô
-    NSInteger showRows = self.newLayout ? 3 : (compact ? MAX(1, (QDSettingRecentCount() + 1) / 3) : QDSettingRecentCount() / 2);
-    NSInteger want = compact ? showRows * 3 : QDSettingRecentCount();
+    BOOL compact = !self.newLayout && QDSettingChipLayout() == 1;
+    // 3 cột: 4 số → 1 hàng, 6 → 2 hàng, 8 → 3 hàng (9 ô). Bố cục A2: 2 cột × 4 hàng, đọc dọc (1 5 / 2 6 / 3 7 / 4 8)
+    NSInteger showRows = self.newLayout ? 4 : (compact ? MAX(1, (QDSettingRecentCount() + 1) / 3) : QDSettingRecentCount() / 2);
+    NSInteger want = compact ? showRows * 3 : (self.newLayout ? 8 : QDSettingRecentCount());
     NSMutableArray<QDCall *> *picked = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     for (QDCall *c in [QDStore shared].rawCalls) {
@@ -1430,7 +1430,8 @@ static NSString *QDInitials(NSString *name) {
         other = [NSDateFormatter new]; other.dateFormat = @"dd/MM HH:mm";
     });
     CGFloat cf = QDSettingChipFont();
-    for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * 2.2 * QDSettingChipHeight() / 100.0);
+    for (NSLayoutConstraint *c in self.chipRowHeights) c.constant = round(cf * (self.newLayout ? 2.1 : 2.2) * QDSettingChipHeight() / 100.0);
+    self.recentGrid.spacing = self.newLayout ? 6 : 3;   // số trên – số dưới cách ra cho dễ nhìn
     UIColor *chipBg = QDAppBackgroundActive() ? [UIColor colorWithWhite:1 alpha:0.10 * QDSettingChipAlpha() / 100.0]   // nền app tuỳ chọn: ô kính sáng nhẹ
                                               : [UIColor colorWithWhite:0.13 alpha:QDSettingChipAlpha() / 100.0];
     UIButtonConfiguration *sc0 = self.summaryButton.configuration;
