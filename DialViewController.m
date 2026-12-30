@@ -299,11 +299,27 @@ static UIFont *roundedFont(CGFloat size, UIFontWeight weight) {
     self.orderLabel.layer.shadowOpacity = 0;
     self.orderLabel.layer.masksToBounds = YES;
     self.orderLabel.layer.backgroundColor = nil;
+    self.orderLabel.layer.borderWidth = 0;
+    self.wideCons.firstObject.constant = (st == 5 && n.length) ? 16 : 7;
+    self.dot.hidden = self.compact || (st == 5 && n.length);
     if (st == 3 || !n.length) return;
     UILabel *L = self.orderLabel; UIView *P = self.orderPill;
     L.hidden = NO; L.text = n;
     NSMutableArray *c = [NSMutableArray array];
-    if (st == 4) {   // 3 cột gọn: vòng màu nhỏ đứng trước tên
+    if (st == 5) {   // A2: vòng số viền neon đứng trước tên (thay chấm màu), ⓘ giữ bên phải
+        L.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightHeavy];
+        L.textColor = col;
+        L.backgroundColor = UIColor.clearColor;
+        L.layer.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4].CGColor;
+        L.layer.borderWidth = 1.5; L.layer.borderColor = col.CGColor;
+        L.layer.cornerRadius = 10;
+        L.layer.masksToBounds = NO;
+        L.layer.shadowColor = col.CGColor; L.layer.shadowRadius = 4; L.layer.shadowOpacity = 0.85; L.layer.shadowOffset = CGSizeZero;
+        [c addObjectsFromArray:@[
+            [L.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:5],
+            [L.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [L.widthAnchor constraintEqualToConstant:20], [L.heightAnchor constraintEqualToConstant:20]]];
+    } else if (st == 4) {   // 3 cột gọn: vòng màu nhỏ đứng trước tên
         L.font = [UIFont monospacedDigitSystemFontOfSize:10 weight:UIFontWeightHeavy];
         L.textColor = UIColor.blackColor;
         L.backgroundColor = col;
@@ -1469,7 +1485,7 @@ static NSString *QDInitials(NSString *name) {
         BOOL appId = c.app && !QDLooksLikePhone(c.number);
         if (appId && !c.name.length) chip.nameLabel.text = [NSString stringWithFormat:@"Người dùng %@", c.app];
         // Số thứ tự: cạnh ⓘ (kiểu chọn trong Cài đặt) hoặc đứng trước tên
-        NSInteger ost = compact ? 4 : QDSettingChipOrderStyle();
+        NSInteger ost = compact ? 4 : (self.newLayout ? 5 : QDSettingChipOrderStyle());
         [chip setOrder:order color:col style:ost];
         chip.kindColor = col;
         chip.whenText = when;
