@@ -1590,6 +1590,10 @@ static NSString *QDInitials(NSString *name) {
     d.app = chip.app;
     d.dialHandle = chip.dialHandle;
     d.handleType = chip.handleType;
+    [self presentDetail:d];
+}
+
+- (void)presentDetail:(CallDetailViewController *)d {
     __weak typeof(self) ws = self;
     d.onAddFavorite = ^(NSString *name, NSString *number) {
         [ws addFavoriteName:name number:number];
@@ -1716,7 +1720,9 @@ static NSString *QDInitials(NSString *name) {
     QDFavCircle *f = (QDFavCircle *)g.view;
     if (!f.number) return;
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-    QDPresentNumberMenu(self, f.name, f.number, f);
+    // Giữ lâu số yêu thích → mở luôn bảng Thông tin
+    NSString *nm = [[QDStore shared] nameForNumber:f.number] ?: f.name;
+    [self presentDetail:[[CallDetailViewController alloc] initWithNumber:f.number name:nm]];
 }
 
 - (void)applyOffsets {

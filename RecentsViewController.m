@@ -9,6 +9,7 @@
 #import "PhoneUtils.h"
 #import "QDSettings.h"
 #import "CallDetailViewController.h"
+#import <objc/runtime.h>
 #import <ContactsUI/ContactsUI.h>
 
 static NSString *const kFavKey = @"favorites";
@@ -1590,6 +1591,27 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     NSDictionary *f = self.favorites[i];
     if (![f[@"number"] length]) { [self chooseForSlot:i source:s]; return; }
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    // Giữ lâu → mở luôn bảng Thông tin; nút "Ô" trên thanh tiêu đề mở menu sửa ô (đổi người, đổi tên, chuyển, xoá)
+    NSString *nm = [[QDStore shared] nameForNumber:f[@"number"]] ?: s.nameLabel.text;
+    CallDetailViewController *d = [[CallDetailViewController alloc] initWithNumber:f[@"number"] name:nm];
+    objc_setAssociatedObject(d, "qdSlot", s, OBJC_ASSOCIATION_RETAIN);
+    UIBarButtonItem *slotItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"star.square.on.square"] style:UIBarButtonItemStylePlain target:self action:@selector(slotMenuFromDetail:)];
+    d.navigationItem.leftItemsSupplementBackButton = YES;
+    d.navigationItem.leftBarButtonItem = slotItem;
+    [self.navigationController pushViewController:d animated:YES];
+}
+
+- (void)slotMenuFromDetail:(UIBarButtonItem *)item {
+    UIViewController *d = self.navigationController.topViewController;
+    QDFavSlot *s = objc_getAssociatedObject(d, "qdSlot");
+    [self.navigationController popViewControllerAnimated:NO];
+    if (s) [self slotMenu:s];
+}
+
+- (void)slotMenu:(QDFavSlot *)s {
+    NSInteger i = s.tag;
+    NSDictionary *f = self.favorites[i];
+    if (![f[@"number"] length]) return;
 
     UIAlertController *a = [UIAlertController alertControllerWithTitle:s.nameLabel.text message:QDFormatNumber(f[@"number"])
                                                         preferredStyle:UIAlertControllerStyleActionSheet];
