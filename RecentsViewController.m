@@ -1492,6 +1492,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray *s) {
         UIAction *call = [UIAction actionWithTitle:@"Gọi" image:[UIImage systemImageNamed:@"phone"] identifier:nil handler:^(UIAction *a) { QDDialVia(c.dialHandle ?: c.number, c.providerId, c.handleType); }];
         UIAction *zalo = [UIAction actionWithTitle:@"Tìm trên Zalo" image:[UIImage systemImageNamed:@"bubble.left"] identifier:nil handler:^(UIAction *a) { QDOpenZalo(c.number); }];
+        UIAction *fbs = [UIAction actionWithTitle:@"Tìm căn" image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *a) { QDSearchFacebook(c.number); }];
         UIAction *copy = [UIAction actionWithTitle:@"Sao chép số" image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *a) {
             UIPasteboard.generalPasteboard.string = c.number;
         }];
@@ -1505,7 +1506,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
         UIAction *info = [UIAction actionWithTitle:@"Thông tin" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *a) {
             [self tableView:tv accessoryButtonTappedForRowWithIndexPath:ip];
         }];
-        return [UIMenu menuWithTitle:[self displayNameFor:c] children:@[call, zalo, copy, label, remind, fav, info]];
+        return [UIMenu menuWithTitle:[self displayNameFor:c] children:QDLooksLikePhone(c.number) ? @[call, zalo, fbs, copy, label, remind, fav, info] : @[call, zalo, copy, label, remind, fav, info]];
     }];
 }
 
@@ -1593,6 +1594,7 @@ static void QDGlow(UIView *v, UIColor *c, BOOL on) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:s.nameLabel.text message:QDFormatNumber(f[@"number"])
                                                         preferredStyle:UIAlertControllerStyleActionSheet];
     [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(f[@"number"]); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"🔍 Tìm căn" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDSearchFacebook(f[@"number"]); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Đổi người" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self chooseForSlot:i source:s]; }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Đổi tên hiển thị" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self renameSlot:i]; }]];
     if (i > 0) [a addAction:[UIAlertAction actionWithTitle:@"Chuyển sang trái" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {

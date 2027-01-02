@@ -99,6 +99,19 @@ void QDOpenZalo(NSString *number) {
     [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
 }
 
+void QDSearchFacebook(NSString *number) {
+    NSString *n = QDNormalizeVN(number).length ? QDNormalizeVN(number) : number;
+    if (!n.length) return;
+    UIPasteboard.generalPasteboard.string = n;   // chép sẵn: nếu Facebook không tự điền thì chỉ cần dán
+    NSString *q = [n stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet];
+    NSString *web = [@"https://m.facebook.com/search/top/?q=" stringByAppendingString:q];
+    NSString *inner = [web stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.alphanumericCharacterSet];
+    NSURL *app = [NSURL URLWithString:[@"fb://facewebmodal/f?href=" stringByAppendingString:inner]];
+    [UIApplication.sharedApplication openURL:app options:@{} completionHandler:^(BOOL ok) {
+        if (!ok) [UIApplication.sharedApplication openURL:[NSURL URLWithString:web] options:@{} completionHandler:nil];
+    }];
+}
+
 // Nhãn số do PhoneTurbo lưu trong defaults của app Điện thoại
 static NSDictionary *gLabels = nil;
 
@@ -161,6 +174,7 @@ void QDPresentNumberMenuEx(UIViewController *from, NSString *title, NSString *nu
         [a addAction:[UIAlertAction actionWithTitle:extraTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { extra(); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Gọi" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDDial(n); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDOpenZalo(n); }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"🔍 Tìm căn" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { QDSearchFacebook(n); }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Sao chép số" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         UIPasteboard.generalPasteboard.string = QDNormalizeVN(n);
     }]];

@@ -232,6 +232,7 @@ static UIColor *QDHex(unsigned v) {
 
     UIStackView *acts = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self action:@"Zalo" symbol:@"message.fill" from:0x4AA8FF to:0x0062E6 fg:UIColor.whiteColor sel:@selector(tapZalo)],
+        [self action:@"Tìm căn" symbol:@"magnifyingglass" from:0x5B9DFF to:0x1877F2 fg:UIColor.whiteColor sel:@selector(tapFacebook)],
         [self action:@"Sao chép" symbol:@"doc.on.doc.fill" from:0xFFE45C to:0xF5A300 fg:QDHex(0x2A1F00) sel:@selector(tapCopy)],
         [self action:@"Thông tin" symbol:@"info.circle.fill" from:0xC084FC to:0x7C3AED fg:UIColor.whiteColor sel:@selector(tapDetail)],
         [self action:@"Sửa" symbol:@"pencil" from:0xFF9F43 to:0xFF4F6D fg:UIColor.whiteColor sel:@selector(tapEdit)]]];
@@ -243,6 +244,12 @@ static UIColor *QDHex(unsigned v) {
         z.alpha = 0.35;
         z.enabled = NO;
     }
+    if (!self.onFacebook) {
+        UIButton *f = (UIButton *)acts.arrangedSubviews[1];
+        f.alpha = 0.35;
+        f.enabled = NO;
+    }
+    acts.spacing = 6;
 
     self.toast = [self pill:@"" fg:QDHex(0xFFD60A) bg:[QDHex(0xFFD60A) colorWithAlphaComponent:0.16]];
     self.toast.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
@@ -351,6 +358,7 @@ static UIColor *QDHex(unsigned v) {
 - (void)simDown:(UIButton *)b { [UIView animateWithDuration:0.1 animations:^{ b.transform = CGAffineTransformMakeScale(0.92, 0.92); }]; }
 - (void)simUp:(UIButton *)b { [UIView animateWithDuration:0.12 animations:^{ b.transform = CGAffineTransformIdentity; }]; }
 - (void)tapZalo { [self finish:self.onZalo]; }
+- (void)tapFacebook { [self finish:self.onFacebook]; }
 - (void)tapEdit { [self finish:self.onEdit]; }
 - (void)tapDetail { [self finish:self.onDetail]; }
 

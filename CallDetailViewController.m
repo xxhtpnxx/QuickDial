@@ -160,42 +160,59 @@ static const NSInteger kSecInfo = 1;
     [self updateSubLabel];
 
     // Lưới nút vuông đặc 4 cột: Gọi · Zalo · Nhắn tin · Chép số / Nhắc gọi · Lưu danh bạ · 10 số · Link Zalo
-    NSMutableArray *btns = [NSMutableArray array];
+    // Hàng trên 4 nút to: Gọi · Zalo · Nhắn tin · Tìm căn. Khung dưới nút nhỏ: Chép số · Nhắc gọi · Lưu danh bạ · (10 số) · Link Zalo
     UIColor *zaloBlue = [UIColor colorWithRed:0.04 green:0.45 blue:1 alpha:1];
+    NSMutableArray *big = [NSMutableArray array], *small = [NSMutableArray array];
     if ([self isAppId]) {
-        [btns addObject:[self gridButton:[NSString stringWithFormat:@"Gọi %@", self.app] icon:@"phone.fill" color:UIColor.systemGreenColor action:@selector(doCall)]];
-        [btns addObject:[self gridButton:[NSString stringWithFormat:@"Mở %@", self.app] icon:@"arrow.up.forward.app.fill" color:zaloBlue action:@selector(doOpenApp)]];
-        [btns addObject:[self gridButton:@"Chép ID" icon:@"doc.on.doc.fill" color:UIColor.systemOrangeColor action:@selector(doCopy)]];
+        [big addObject:[self gridButton:[NSString stringWithFormat:@"Gọi %@", self.app] icon:@"phone.fill" color:UIColor.systemGreenColor size:60 action:@selector(doCall)]];
+        [big addObject:[self gridButton:[NSString stringWithFormat:@"Mở %@", self.app] icon:@"arrow.up.forward.app.fill" color:zaloBlue size:60 action:@selector(doOpenApp)]];
+        [big addObject:[self gridButton:@"Chép ID" icon:@"doc.on.doc.fill" color:UIColor.systemOrangeColor size:60 action:@selector(doCopy)]];
     } else {
-        [btns addObject:[self gridButton:@"Gọi" icon:@"phone.fill" color:UIColor.systemGreenColor action:@selector(doCall)]];
-        if ([self isPhone]) {
-            [btns addObject:[self gridButton:@"Zalo" icon:@"#Zalo" color:zaloBlue action:@selector(doZalo)]];
-            [btns addObject:[self gridButton:@"Nhắn tin" icon:@"message.fill" color:[UIColor colorWithRed:0.18 green:0.80 blue:0.82 alpha:1] action:@selector(doSMS)]];
+        BOOL ph = [self isPhone];
+        [big addObject:[self gridButton:@"Gọi" icon:@"phone.fill" color:UIColor.systemGreenColor size:60 action:@selector(doCall)]];
+        if (ph) {
+            [big addObject:[self gridButton:@"Zalo" icon:@"#Zalo" color:zaloBlue size:60 action:@selector(doZalo)]];
+            [big addObject:[self gridButton:@"Nhắn tin" icon:@"message.fill" color:[UIColor colorWithRed:0.18 green:0.78 blue:0.84 alpha:1] size:60 action:@selector(doSMS)]];
+            [big addObject:[self gridButton:@"Tìm căn" icon:@"magnifyingglass" color:[UIColor colorWithRed:0.09 green:0.47 blue:0.95 alpha:1] size:60 action:@selector(doFacebook)]];
         }
-        [btns addObject:[self gridButton:@"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemOrangeColor action:@selector(doCopy)]];
-        if ([self isPhone]) [btns addObject:[self gridButton:@"Nhắc gọi" icon:@"alarm.fill" color:[UIColor colorWithRed:1 green:0.58 blue:0.1 alpha:1] action:@selector(doRemind:)]];
+        [small addObject:[self gridButton:@"Chép số" icon:@"doc.on.doc.fill" color:UIColor.systemOrangeColor size:44 action:@selector(doCopy)]];
+        if (ph) [small addObject:[self gridButton:@"Nhắc gọi" icon:@"alarm.fill" color:[UIColor colorWithRed:1 green:0.54 blue:0.1 alpha:1] size:44 action:@selector(doRemind:)]];
         if (self.number.length) {
             BOOL saved = [[QDStore shared] nameForNumber:self.number] != nil;
-            [btns addObject:saved ? [self gridButton:@"Sửa liên hệ" icon:@"person.crop.circle.fill" color:[UIColor colorWithRed:0.18 green:0.82 blue:0.62 alpha:1] action:@selector(editContact)]
-                                  : [self gridButton:@"Lưu danh bạ" icon:@"person.crop.circle.badge.plus" color:[UIColor colorWithRed:0.18 green:0.82 blue:0.62 alpha:1] action:@selector(addToContacts)]];
+            UIColor *cg = [UIColor colorWithRed:0.18 green:0.82 blue:0.62 alpha:1];
+            [small addObject:saved ? [self gridButton:@"Sửa liên hệ" icon:@"person.crop.circle.fill" color:cg size:44 action:@selector(editContact)]
+                                   : [self gridButton:@"Lưu danh bạ" icon:@"person.crop.circle.badge.plus" color:cg size:44 action:@selector(addToContacts)]];
         }
-        if (self.onAddFavorite && self.number.length) [btns addObject:[self gridButton:@"10 số" icon:@"star.fill" color:[UIColor colorWithRed:1 green:0.82 blue:0.3 alpha:1] action:@selector(doFavorite)]];
-        if ([self isPhone]) [btns addObject:[self gridButton:@"Link Zalo" icon:@"link" color:[UIColor colorWithRed:0.35 green:0.66 blue:1 alpha:1] action:@selector(doCopyZalo)]];
+        if (self.onAddFavorite && self.number.length) [small addObject:[self gridButton:@"10 số" icon:@"star.fill" color:[UIColor colorWithRed:1 green:0.8 blue:0.25 alpha:1] size:44 action:@selector(doFavorite)]];
+        if (ph) [small addObject:[self gridButton:@"Link Zalo" icon:@"link" color:[UIColor colorWithRed:0.35 green:0.6 blue:1 alpha:1] size:44 action:@selector(doCopyZalo)]];
     }
-    NSMutableArray *rowsV = [NSMutableArray array];
-    for (NSUInteger i = 0; i < btns.count; i += 4) {
-        NSMutableArray *r = [[btns subarrayWithRange:NSMakeRange(i, MIN(4, btns.count - i))] mutableCopy];
-        while (r.count < 4) [r addObject:[UIView new]];
-        UIStackView *rs = [[UIStackView alloc] initWithArrangedSubviews:r];
-        rs.distribution = UIStackViewDistributionFillEqually;
-        rs.spacing = 8;
-        [rowsV addObject:rs];
+    while (big.count < 4) [big addObject:[UIView new]];
+    UIStackView *bigRow = [[UIStackView alloc] initWithArrangedSubviews:big];
+    bigRow.distribution = UIStackViewDistributionFillEqually;
+    bigRow.spacing = 8;
+    NSMutableArray *parts = [NSMutableArray arrayWithObject:bigRow];
+    if (small.count) {
+        while (small.count < 4) [small addObject:[UIView new]];
+        UIStackView *smallRow = [[UIStackView alloc] initWithArrangedSubviews:small];
+        smallRow.distribution = UIStackViewDistributionFillEqually;
+        smallRow.spacing = 4;
+        smallRow.translatesAutoresizingMaskIntoConstraints = NO;
+        UIView *panel = [UIView new];
+        panel.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
+        panel.layer.cornerRadius = 16;
+        [panel addSubview:smallRow];
+        [NSLayoutConstraint activateConstraints:@[
+            [smallRow.topAnchor constraintEqualToAnchor:panel.topAnchor constant:12],
+            [smallRow.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-10],
+            [smallRow.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:4],
+            [smallRow.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-4]]];
+        [parts addObject:panel];
     }
-    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:rowsV];
+    UIStackView *bar = [[UIStackView alloc] initWithArrangedSubviews:parts];
     bar.axis = UILayoutConstraintAxisVertical;
     bar.spacing = 12;
-    NSInteger nRows = rowsV.count;
-    CGRect hf = header.frame; hf.size.height = 10 + 80 + 12 + 30 + 4 + 20 + 18 + nRows * 72 + (nRows - 1) * 12 + 8;
+    CGRect hf = header.frame;
+    hf.size.height = 10 + 80 + 12 + 30 + 4 + 20 + 18 + (60 + 19) + (small.count ? 12 + 12 + 44 + 19 + 10 : 0) + 10;
     header.frame = hf;
 
     for (UIView *v in @[ring, avatar, nameL, self.subLabel, bar]) {
@@ -264,19 +281,19 @@ static UIImage *QDSquareIcon(NSString *icon, UIColor *color) {
 }
 
 // Nút vuông đặc 52pt + chữ dưới (lưới nút trên)
-- (UIView *)gridButton:(NSString *)title icon:(NSString *)icon color:(UIColor *)color action:(SEL)sel {
+- (UIView *)gridButton:(NSString *)title icon:(NSString *)icon color:(UIColor *)color size:(CGFloat)sz action:(SEL)sel {
     UIButtonConfiguration *cfg = [UIButtonConfiguration filledButtonConfiguration];
-    cfg.image = QDGlyph(icon, 21, 13);
+    cfg.image = QDGlyph(icon, sz > 50 ? 24 : 18, sz > 50 ? 15 : 11.5);
     cfg.baseBackgroundColor = color;
     cfg.baseForegroundColor = UIColor.whiteColor;
-    cfg.background.cornerRadius = 15;
+    cfg.background.cornerRadius = sz > 50 ? 17 : 12;
     cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
     [b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     b.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *l = [UILabel new];
     l.text = title;
-    l.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    l.font = [UIFont systemFontOfSize:sz > 50 ? 12.5 : 11.5 weight:UIFontWeightSemibold];
     l.textColor = [UIColor colorWithWhite:0.93 alpha:1];
     l.textAlignment = NSTextAlignmentCenter;
     l.adjustsFontSizeToFitWidth = YES; l.minimumScaleFactor = 0.75;
@@ -285,11 +302,11 @@ static UIImage *QDSquareIcon(NSString *icon, UIColor *color) {
     [v addSubview:b]; [v addSubview:l];
     [NSLayoutConstraint activateConstraints:@[
         [b.topAnchor constraintEqualToAnchor:v.topAnchor], [b.centerXAnchor constraintEqualToAnchor:v.centerXAnchor],
-        [b.widthAnchor constraintEqualToConstant:52], [b.heightAnchor constraintEqualToConstant:52],
+        [b.widthAnchor constraintEqualToConstant:sz], [b.heightAnchor constraintEqualToConstant:sz],
         [l.topAnchor constraintEqualToAnchor:b.bottomAnchor constant:5],
         [l.leadingAnchor constraintEqualToAnchor:v.leadingAnchor], [l.trailingAnchor constraintEqualToAnchor:v.trailingAnchor],
         [l.bottomAnchor constraintEqualToAnchor:v.bottomAnchor],
-        [v.heightAnchor constraintEqualToConstant:72],
+        [v.heightAnchor constraintEqualToConstant:sz + 19],
     ]];
     return v;
 }
@@ -409,6 +426,7 @@ static UIImage *QDSquareIcon(NSString *icon, UIColor *color) {
     UIPasteboard.generalPasteboard.string = QDNormalizeVN(self.number).length ? QDNormalizeVN(self.number) : self.number;
     QDFlash(self, [self isAppId] ? @"Đã sao chép ID" : @"Đã sao chép số");
 }
+- (void)doFacebook { QDSearchFacebook(self.number); }
 - (void)doOpenApp { QDOpenAppBundle(self.providerId); }
 - (void)doFavorite { if (self.onAddFavorite) self.onAddFavorite([self displayName], self.number); }
 - (void)doCopyZalo {

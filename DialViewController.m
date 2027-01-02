@@ -1563,6 +1563,7 @@ static NSString *QDInitials(NSString *name) {
         };
     }
     if (phone) p.onZalo = ^{ QDOpenZalo(number); };
+    if (phone) p.onFacebook = ^{ QDSearchFacebook(number); };
     // Sửa: số điện thoại → sửa tên trong danh bạ (chưa có thì thêm liên hệ mới); ID app → gắn nhãn
     NSString *nm = chip.name;
     p.onEdit = ^{
@@ -1876,6 +1877,9 @@ static void QDClipReady(CFNotificationCenterRef c, void *observer, CFStringRef n
         NSString *n = [self.number copy];
         [a addAction:[UIAlertAction actionWithTitle:@"Tìm trên Zalo" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
             QDOpenZalo(n);
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"🔍 Tìm căn" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            QDSearchFacebook(n);
         }]];
     }
     if (self.number.length) {

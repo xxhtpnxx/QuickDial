@@ -15,6 +15,7 @@
 @property (nonatomic, strong) NSArray<NSDictionary *> *sims;     // ≥ 2 mục (QDSimList) → hiện nút SIM 1 / SIM 2
 @property (nonatomic, copy) void (^onSim)(NSDictionary *sim);
 @property (nonatomic, copy) void (^onZalo)(void);  // nil = ẩn nút Zalo mờ đi
+@property (nonatomic, copy) void (^onFacebook)(void); // Tìm căn (nil = mờ)
 @property (nonatomic, copy) void (^onEdit)(void);
 @property (nonatomic, copy) void (^onDetail)(void); // nút Thông tin, hoặc chạm phần đầu khung
 // Hiện trong root (thường là view của màn hình), canh theo anchor (ô vừa chạm) và band (cả lưới ô)

@@ -7,6 +7,8 @@ NSString *QDFormatNumber(NSString *s);     // 0912 345 678
 void QDDial(NSString *number);             // máy 2 SIM: hiện bảng chọn SIM
 void QDDialPlain(NSString *number);        // gọi thẳng bằng SIM mặc định
 void QDOpenZalo(NSString *number);
+// Tìm căn: chép số rồi mở app Facebook chính, tìm theo số đó
+void QDSearchFacebook(NSString *number);
 void QDReloadLabels(void);
 NSString *QDLabelFor(NSString *number);    // nhãn gắn bên PhoneTurbo
 NSString *QDDurationText(NSTimeInterval secs);
